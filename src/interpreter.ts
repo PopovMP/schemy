@@ -133,6 +133,8 @@ class Interpreter {
         return true
       case 'list':
         return Array.isArray(arg)
+      case 'vector':
+        return isVector(arg)
       case 'string':
         return typeof arg === 'string'
       case 'symbol':
@@ -718,6 +720,8 @@ class Interpreter {
   }
 
   private quasiquoteEval(datum: any, env: any[], depth: number): any {
+    if (isVector(datum)) return new SchemeVector(this.quasiquoteElements(datum.items, env, depth))
+
     if (!Array.isArray(datum)) return datum
 
     if (datum.length === 2) {
@@ -736,9 +740,13 @@ class Interpreter {
         return [SchemeSymbol.intern('quasiquote'), this.quasiquoteEval(datum[1], env, depth + 1)]
     }
 
+    return this.quasiquoteElements(datum, env, depth)
+  }
+
+  private quasiquoteElements(elements: any[], env: any[], depth: number): any[] {
     const result: any[] = []
 
-    for (const element of datum) {
+    for (const element of elements) {
       if (depth === 1 && Array.isArray(element) && element.length === 2 && isSymbolNamed(element[0], 'unquote')) {
         result.push(this.evalExpr(element[1], env))
         continue

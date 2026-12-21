@@ -11,6 +11,7 @@ class CoreLib implements ILib {
     'null?': this.isNull,
     'pair?': this.isPair,
     'list?': this.isList,
+    'vector?': this.isVector,
 
     // Primitive numerical procedures
     '+': this.add,
@@ -128,6 +129,13 @@ class CoreLib implements ILib {
     const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
     return Array.isArray(obj)
+  }
+
+  // (vector? expr)
+  private isVector(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+
+    return isVector(obj)
   }
 
   // (+ num1 num2 ...)

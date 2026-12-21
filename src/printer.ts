@@ -102,6 +102,11 @@ class Printer {
       return `(${parts.join(' ')})`
     }
 
+    if (isVector(input)) {
+      const parts: string[] = input.items.map((item: any): string => Printer.formatValue(item, displayMode))
+      return `#(${parts.join(' ')})`
+    }
+
     if (isLiteralExpr(input)) return Printer.formatValue(input.value, displayMode)
 
     return String(input)

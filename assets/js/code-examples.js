@@ -545,6 +545,58 @@ const examplesList = [
 (format #t "symbols equal: ~S\\n" (symbol=? lang 'scheme))
 (format #t "char code: ~S\\n" (char->integer #\\A))
 `
+  },
+
+  {
+    name: 'Vectors',
+    code: `;; Vectors: fixed-length mutable sequences
+
+(define v (make-vector 5 0))
+
+;; Fill the vector with squares
+(let loop ((i 0))
+  (when (< i (vector-length v))
+    (vector-set! v i (* i i))
+    (loop (+ i 1))))
+
+(format #t "squares: ~S\\n" v)
+
+;; Append extends a vector into a new one
+(define w (vector-append v '#(25 36)))
+(format #t "appended: ~S\\n" w)
+
+;; Map over two vectors
+(format #t "sums: ~S\\n" (vector-map + v (vector-copy w 1 6)))
+
+;; Filter a vector into a new vector
+(define (vector-filter pred vec)
+  (list->vector
+    (let loop ((i 0) (acc '()))
+      (if (= i (vector-length vec))
+          (reverse acc)
+          (loop (+ i 1)
+                (if (pred (vector-ref vec i))
+                    (cons (vector-ref vec i) acc)
+                    acc))))))
+
+(format #t "evens: ~S\\n" (vector-filter even? w))
+
+;; Sort a copy in place with bubble sort
+(define sorted (vector-copy w))
+(let loop ((i 0))
+  (when (< i (vector-length sorted))
+    (let inner ((j 0))
+      (when (< (+ j 1) (- (vector-length sorted) i))
+        (when (> (vector-ref sorted j) (vector-ref sorted (+ j 1)))
+          (let ((tmp (vector-ref sorted j)))
+            (vector-set! sorted j (vector-ref sorted (+ j 1)))
+            (vector-set! sorted (+ j 1) tmp)))
+        (inner (+ j 1))))
+    (loop (+ i 1))))
+
+(format #t "sorted: ~S\\n" sorted)
+(format #t "as list: ~S\\n" (vector->list sorted))
+`
   }
 ]
 

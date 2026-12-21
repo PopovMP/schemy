@@ -8,6 +8,8 @@ class StringToken {
 
 class Parser {
   private isOpenParen = (ch: string): boolean => ['(', '[', '{'].includes(ch)
+  private isOpenVector = (ch: string): boolean => ch === '#('
+  private isOpenBracket = (ch: string): boolean => this.isOpenParen(ch) || this.isOpenVector(ch)
   private isCloseParen = (ch: string): boolean => [')', ']', '}'].includes(ch)
   private isDelimiter = (ch: string): boolean => ['(', ')', '[', ']', '{', '}', "'", '`', ',', '"'].includes(ch)
   private isWhiteSpace = (ch: string): boolean => [' ', '\t', '\r', '\n'].includes(ch)
@@ -71,7 +73,7 @@ class Parser {
         return [['(', SchemeSymbol.intern(fullForm), ...inner, ')'], nextIndex]
       }
 
-      if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
+      if (this.isPunctuationToken(token) && this.isOpenBracket(token)) {
         const output: any[] = [token]
         let i: number = index + 1
 
@@ -346,6 +348,13 @@ class Parser {
         continue
       }
 
+      // Vector literal: #( ... )
+      if (ch === '#' && code[i + 1] === '(' && lexeme === '') {
+        output.push('#(')
+        i += 2
+        continue
+      }
+
       // Eat line comment ; ...
       if (this.isLineComment(ch)) {
         flushLexeme()
@@ -416,7 +425,7 @@ class Parser {
       const curr: any = input[i]
       const next: any = input[i + 1]
 
-      if (curr === abbrevChar && !this.isOpenParen(next) && next !== abbrevChar) {
+      if (curr === abbrevChar && !this.isOpenBracket(next) && next !== abbrevChar) {
         output.push('(', SchemeSymbol.intern(fullForm), next, ')')
         ++i
       } else {
@@ -434,7 +443,7 @@ class Parser {
       const curr: any = input[i]
       const next: any = input[i + 1]
 
-      if (!flag && curr === abbrevChar && this.isOpenParen(next)) {
+      if (!flag && curr === abbrevChar && this.isOpenBracket(next)) {
         output.push('(', SchemeSymbol.intern(fullForm))
         flag = true
         continue
@@ -442,7 +451,7 @@ class Parser {
 
       output.push(curr)
 
-      if (flag && this.isOpenParen(curr)) ++paren
+      if (flag && this.isOpenBracket(curr)) ++paren
 
       if (flag && this.isCloseParen(curr)) --paren
 
@@ -465,10 +474,10 @@ class Parser {
         continue
       }
 
-      if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
-        const list: any[] = []
-        stack[stack.length - 1].push(list)
-        stack.push(list)
+      if (this.isPunctuationToken(token) && this.isOpenBracket(token)) {
+        const items: any[] = []
+        stack[stack.length - 1].push(this.isOpenVector(token) ? new SchemeVector(items) : items)
+        stack.push(items)
         continue
       }
 
@@ -484,21 +493,22 @@ class Parser {
   }
 
   public checkMatchingParens(codeList: any[]): void {
-    const matchingClose: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
+    const matchingClose: Record<string, string> = { '(': ')', '[': ']', '{': '}', '#(': ')' }
     const braceName: Record<string, string> = {
       '(': 'round',
       ')': 'round',
       '[': 'square',
       ']': 'square',
       '{': 'curly',
-      '}': 'curly'
+      '}': 'curly',
+      '#(': 'vector'
     }
     const stack: string[] = []
 
     for (const token of codeList) {
       if (!this.isPunctuationToken(token)) continue
 
-      if (this.isOpenParen(token)) {
+      if (this.isOpenBracket(token)) {
         stack.push(token)
         continue
       }

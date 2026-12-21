@@ -174,6 +174,8 @@ class Interpreter {
                 return true;
             case 'list':
                 return Array.isArray(arg);
+            case 'vector':
+                return isVector(arg);
             case 'string':
                 return typeof arg === 'string';
             case 'symbol':
@@ -618,6 +620,8 @@ class Interpreter {
         return this.quasiquoteEval(expr[1], env, 1);
     }
     quasiquoteEval(datum, env, depth) {
+        if (isVector(datum))
+            return new SchemeVector(this.quasiquoteElements(datum.items, env, depth));
         if (!Array.isArray(datum))
             return datum;
         if (datum.length === 2) {
@@ -634,8 +638,11 @@ class Interpreter {
             if (isSymbolNamed(datum[0], 'quasiquote'))
                 return [SchemeSymbol.intern('quasiquote'), this.quasiquoteEval(datum[1], env, depth + 1)];
         }
+        return this.quasiquoteElements(datum, env, depth);
+    }
+    quasiquoteElements(elements, env, depth) {
         const result = [];
-        for (const element of datum) {
+        for (const element of elements) {
             if (depth === 1 && Array.isArray(element) && element.length === 2 && isSymbolNamed(element[0], 'unquote')) {
                 result.push(this.evalExpr(element[1], env));
                 continue;
@@ -872,6 +879,8 @@ class LibManager {
                 return new ExtLib(inter);
             case 'list-lib':
                 return new ListLib(inter);
+            case 'vector-lib':
+                return new VectorLib(inter);
             case 'string-lib':
                 return new StringLib(inter);
             case 'char-lib':
@@ -928,7 +937,7 @@ class LibManager {
 }
 class Options {
     printer = console.log;
-    libs = ['core-lib', 'ext-lib', 'list-lib', 'string-lib', 'char-lib', 'symbol-lib'];
+    libs = ['core-lib', 'ext-lib', 'list-lib', 'vector-lib', 'string-lib', 'char-lib', 'symbol-lib'];
     extContext = this;
     extFunctions = {};
     constructor() { }
@@ -953,6 +962,8 @@ class StringToken {
 }
 class Parser {
     isOpenParen = (ch) => ['(', '[', '{'].includes(ch);
+    isOpenVector = (ch) => ch === '#(';
+    isOpenBracket = (ch) => this.isOpenParen(ch) || this.isOpenVector(ch);
     isCloseParen = (ch) => [')', ']', '}'].includes(ch);
     isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', "'", '`', ',', '"'].includes(ch);
     isWhiteSpace = (ch) => [' ', '\t', '\r', '\n'].includes(ch);
@@ -1001,7 +1012,7 @@ class Parser {
                 const [inner, nextIndex] = expandDatum(index + 1);
                 return [['(', SchemeSymbol.intern(fullForm), ...inner, ')'], nextIndex];
             }
-            if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
+            if (this.isPunctuationToken(token) && this.isOpenBracket(token)) {
                 const output = [token];
                 let i = index + 1;
                 while (i < codeList.length) {
@@ -1236,6 +1247,11 @@ class Parser {
                 i = nextIndex;
                 continue;
             }
+            if (ch === '#' && code[i + 1] === '(' && lexeme === '') {
+                output.push('#(');
+                i += 2;
+                continue;
+            }
             if (this.isLineComment(ch)) {
                 flushLexeme();
                 while (i < code.length && code[i] !== '\n')
@@ -1291,7 +1307,7 @@ class Parser {
         for (let i = 0; i < input.length; ++i) {
             const curr = input[i];
             const next = input[i + 1];
-            if (curr === abbrevChar && !this.isOpenParen(next) && next !== abbrevChar) {
+            if (curr === abbrevChar && !this.isOpenBracket(next) && next !== abbrevChar) {
                 output.push('(', SchemeSymbol.intern(fullForm), next, ')');
                 ++i;
             }
@@ -1306,13 +1322,13 @@ class Parser {
         for (let i = 0, paren = 0, flag = false; i < input.length; i++) {
             const curr = input[i];
             const next = input[i + 1];
-            if (!flag && curr === abbrevChar && this.isOpenParen(next)) {
+            if (!flag && curr === abbrevChar && this.isOpenBracket(next)) {
                 output.push('(', SchemeSymbol.intern(fullForm));
                 flag = true;
                 continue;
             }
             output.push(curr);
-            if (flag && this.isOpenParen(curr))
+            if (flag && this.isOpenBracket(curr))
                 ++paren;
             if (flag && this.isCloseParen(curr))
                 --paren;
@@ -1331,10 +1347,10 @@ class Parser {
                 stack[stack.length - 1].push(token.value);
                 continue;
             }
-            if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
-                const list = [];
-                stack[stack.length - 1].push(list);
-                stack.push(list);
+            if (this.isPunctuationToken(token) && this.isOpenBracket(token)) {
+                const items = [];
+                stack[stack.length - 1].push(this.isOpenVector(token) ? new SchemeVector(items) : items);
+                stack.push(items);
                 continue;
             }
             if (this.isPunctuationToken(token) && this.isCloseParen(token)) {
@@ -1346,20 +1362,21 @@ class Parser {
         return root;
     }
     checkMatchingParens(codeList) {
-        const matchingClose = { '(': ')', '[': ']', '{': '}' };
+        const matchingClose = { '(': ')', '[': ']', '{': '}', '#(': ')' };
         const braceName = {
             '(': 'round',
             ')': 'round',
             '[': 'square',
             ']': 'square',
             '{': 'curly',
-            '}': 'curly'
+            '}': 'curly',
+            '#(': 'vector'
         };
         const stack = [];
         for (const token of codeList) {
             if (!this.isPunctuationToken(token))
                 continue;
-            if (this.isOpenParen(token)) {
+            if (this.isOpenBracket(token)) {
                 stack.push(token);
                 continue;
             }
@@ -1475,6 +1492,10 @@ class Printer {
             const parts = input.map((item) => Printer.formatValue(item, displayMode));
             return `(${parts.join(' ')})`;
         }
+        if (isVector(input)) {
+            const parts = input.items.map((item) => Printer.formatValue(item, displayMode));
+            return `#(${parts.join(' ')})`;
+        }
         if (isLiteralExpr(input))
             return Printer.formatValue(input.value, displayMode);
         return String(input);
@@ -1550,6 +1571,12 @@ class SchemeChar {
         return this.value;
     }
 }
+class SchemeVector {
+    items;
+    constructor(items) {
+        this.items = items;
+    }
+}
 class Closure {
     params;
     body;
@@ -1619,6 +1646,9 @@ function isSymbol(value) {
 function isChar(value) {
     return value instanceof SchemeChar;
 }
+function isVector(value) {
+    return value instanceof SchemeVector;
+}
 function isClosure(value) {
     return value instanceof Closure;
 }
@@ -1643,6 +1673,8 @@ function typeName(value) {
         return 'symbol';
     if (isChar(value))
         return 'char';
+    if (isVector(value))
+        return 'vector';
     if (isClosure(value) || isBuiltinProc(value))
         return 'procedure';
     if (isMultipleValues(value))
@@ -1663,17 +1695,22 @@ function valueEq(obj1, obj2) {
 function valueEqv(obj1, obj2) {
     return valueEq(obj1, obj2);
 }
+function itemsEqual(items1, items2) {
+    if (items1.length !== items2.length)
+        return false;
+    for (let i = 0; i < items1.length; ++i)
+        if (!valueEqual(items1[i], items2[i]))
+            return false;
+    return true;
+}
 function valueEqual(obj1, obj2) {
     if (valueEqv(obj1, obj2))
         return true;
+    if (isVector(obj1) || isVector(obj2))
+        return isVector(obj1) && isVector(obj2) && itemsEqual(obj1.items, obj2.items);
     if (!Array.isArray(obj1) || !Array.isArray(obj2))
         return false;
-    if (obj1.length !== obj2.length)
-        return false;
-    for (let i = 0; i < obj1.length; ++i)
-        if (!valueEqual(obj1[i], obj2[i]))
-            return false;
-    return true;
+    return itemsEqual(obj1, obj2);
 }
 function isPlainSymbolName(name) {
     if (name.length === 0)
@@ -1691,12 +1728,14 @@ function isPlainSymbolName(name) {
 if (typeof module === 'object') {
     module.exports.SchemeSymbol = SchemeSymbol;
     module.exports.SchemeChar = SchemeChar;
+    module.exports.SchemeVector = SchemeVector;
     module.exports.Closure = Closure;
     module.exports.BuiltinProc = BuiltinProc;
     module.exports.MultipleValues = MultipleValues;
     module.exports.LiteralExpr = LiteralExpr;
     module.exports.isSymbol = isSymbol;
     module.exports.isChar = isChar;
+    module.exports.isVector = isVector;
     module.exports.typeName = typeName;
     module.exports.valueEq = valueEq;
     module.exports.valueEqv = valueEqv;
@@ -1854,6 +1893,7 @@ class CoreLib {
         'null?': this.isNull,
         'pair?': this.isPair,
         'list?': this.isList,
+        'vector?': this.isVector,
         '+': this.add,
         '-': this.subtract,
         '*': this.multiply,
@@ -1931,6 +1971,10 @@ class CoreLib {
     isList(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
         return Array.isArray(obj);
+    }
+    isVector(expr, env) {
+        const [obj] = this.inter.evalArgs(['any'], expr, env);
+        return isVector(obj);
     }
     add(expr, env) {
         let sum = 0;
@@ -2658,6 +2702,200 @@ class SymbolLib {
     stringToSymbol(expr, env) {
         const [str] = this.inter.evalArgs(['string'], expr, env);
         return SchemeSymbol.intern(str);
+    }
+}
+class VectorLib {
+    inter;
+    methods = {
+        vector: this.vector,
+        'make-vector': this.makeVector,
+        'vector-length': this.vectorLength,
+        'vector-ref': this.vectorRef,
+        'vector-set!': this.vectorSet,
+        'vector->list': this.vectorToList,
+        'list->vector': this.listToVector,
+        'vector->string': this.vectorToString,
+        'string->vector': this.stringToVector,
+        'vector-copy': this.vectorCopy,
+        'vector-copy!': this.vectorCopyTo,
+        'vector-append': this.vectorAppend,
+        'vector-fill!': this.vectorFill,
+        'vector-map': this.vectorMap,
+        'vector-for-each': this.vectorForEach
+    };
+    builtinFunc;
+    builtinHash = {};
+    constructor(interpreter) {
+        this.inter = interpreter;
+        this.builtinFunc = Object.keys(this.methods);
+        for (const func of this.builtinFunc)
+            this.builtinHash[func] = true;
+    }
+    libEvalExpr(expr, env) {
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
+    }
+    requireVector(form, value) {
+        if (!isVector(value))
+            throw `Error: '${form}' requires vector. Given: ${typeName(value)} ${Printer.display(value)}`;
+        return value;
+    }
+    requireInteger(form, value) {
+        if (typeof value !== 'number' || !Number.isInteger(value))
+            throw `Error: '${form}' requires integer. Given: ${typeName(value)} ${Printer.display(value)}`;
+        return value;
+    }
+    requireSize(form, value) {
+        if (!Number.isInteger(value) || value < 0)
+            throw `Error: '${form}' requires a non-negative integer size. Given: ${value}`;
+        return value;
+    }
+    requireElementIndex(form, value, length) {
+        const index = this.requireInteger(form, value);
+        if (index < 0 || index >= length)
+            throw `Error in '${form}': Index out of range: ${index}`;
+        return index;
+    }
+    requireBoundaryIndex(form, value, length) {
+        const index = this.requireInteger(form, value);
+        if (index < 0 || index > length)
+            throw `Error in '${form}': Index out of range: ${index}`;
+        return index;
+    }
+    evalVector(form, expr, env, index) {
+        return this.requireVector(form, this.inter.evalExpr(expr[index], env));
+    }
+    evalRange(form, expr, env, first, length) {
+        const start = expr.length > first ? this.requireBoundaryIndex(form, this.inter.evalExpr(expr[first], env), length) : 0;
+        const end = expr.length > first + 1
+            ? this.requireBoundaryIndex(form, this.inter.evalExpr(expr[first + 1], env), length)
+            : length;
+        if (end < start)
+            throw `Error in '${form}': Index out of range: ${start} ${end}`;
+        return [start, end];
+    }
+    vector(expr, env) {
+        return new SchemeVector(this.inter.mapExprList(expr.slice(1), env));
+    }
+    makeVector(expr, env) {
+        const [size, fill] = this.inter.evalArgs(['number', ['any', null]], expr, env);
+        return new SchemeVector(new Array(this.requireSize('make-vector', size)).fill(fill));
+    }
+    vectorLength(expr, env) {
+        const [vec] = this.inter.evalArgs(['vector'], expr, env);
+        return vec.items.length;
+    }
+    vectorRef(expr, env) {
+        const [vec, k] = (this.inter.evalArgs(['vector', 'number'], expr, env));
+        const index = this.requireElementIndex('vector-ref', k, vec.items.length);
+        return vec.items[index];
+    }
+    vectorSet(expr, env) {
+        const [vec, k, obj] = (this.inter.evalArgs(['vector', 'number', 'any'], expr, env));
+        const index = this.requireElementIndex('vector-set!', k, vec.items.length);
+        vec.items[index] = obj;
+    }
+    vectorToList(expr, env) {
+        this.inter.assertArity(expr, 3, 2);
+        const vec = this.evalVector('vector->list', expr, env, 1);
+        const [start, end] = this.evalRange('vector->list', expr, env, 2, vec.items.length);
+        return vec.items.slice(start, end);
+    }
+    listToVector(expr, env) {
+        const [list] = this.inter.evalArgs(['list'], expr, env);
+        return new SchemeVector([...list]);
+    }
+    vectorToString(expr, env) {
+        this.inter.assertArity(expr, 3, 2);
+        const vec = this.evalVector('vector->string', expr, env, 1);
+        const [start, end] = this.evalRange('vector->string', expr, env, 2, vec.items.length);
+        const chars = [];
+        for (const item of vec.items.slice(start, end)) {
+            if (!isChar(item))
+                throw `Error: 'vector->string' requires a vector of chars. Given: ${typeName(item)} ${Printer.display(item)}`;
+            chars.push(item.value);
+        }
+        return chars.join('');
+    }
+    stringToVector(expr, env) {
+        this.inter.assertArity(expr, 3, 2);
+        const str = this.inter.evalExpr(expr[1], env);
+        if (typeof str !== 'string')
+            throw `Error: 'string->vector' requires string. Given: ${typeName(str)} ${Printer.display(str)}`;
+        const chars = Array.from(str);
+        const [start, end] = this.evalRange('string->vector', expr, env, 2, chars.length);
+        const items = chars
+            .slice(start, end)
+            .map((ch) => new SchemeChar(ch.codePointAt(0)));
+        return new SchemeVector(items);
+    }
+    vectorCopy(expr, env) {
+        this.inter.assertArity(expr, 3, 2);
+        const vec = this.evalVector('vector-copy', expr, env, 1);
+        const [start, end] = this.evalRange('vector-copy', expr, env, 2, vec.items.length);
+        return new SchemeVector(vec.items.slice(start, end));
+    }
+    vectorCopyTo(expr, env) {
+        this.inter.assertArity(expr, 5, 2);
+        const to = this.evalVector('vector-copy!', expr, env, 1);
+        const atValue = this.inter.evalExpr(expr[2], env);
+        const from = this.evalVector('vector-copy!', expr, env, 3);
+        const [start, end] = this.evalRange('vector-copy!', expr, env, 4, from.items.length);
+        const at = this.requireBoundaryIndex('vector-copy!', atValue, to.items.length);
+        if (at + end - start > to.items.length)
+            throw `Error in 'vector-copy!': Index out of range: ${at} ${end - start}`;
+        const copied = from.items.slice(start, end);
+        for (let i = 0; i < copied.length; ++i)
+            to.items[at + i] = copied[i];
+    }
+    vectorAppend(expr, env) {
+        const vectors = this.inter
+            .mapExprList(expr.slice(1), env)
+            .map((value) => this.requireVector('vector-append', value));
+        const items = [];
+        for (const vec of vectors)
+            for (const item of vec.items)
+                items.push(item);
+        return new SchemeVector(items);
+    }
+    vectorFill(expr, env) {
+        this.inter.assertArity(expr, 4, 2);
+        const vec = this.evalVector('vector-fill!', expr, env, 1);
+        const fill = this.inter.evalExpr(expr[2], env);
+        const [start, end] = this.evalRange('vector-fill!', expr, env, 3, vec.items.length);
+        for (let i = start; i < end; ++i)
+            vec.items[i] = fill;
+    }
+    evalVectorProcedureArguments(form, expr, env) {
+        if (expr.length < 3) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: '${form}' requires at least 2 arguments. Given: ${givenText}`;
+        }
+        const proc = expr[1];
+        const vectors = this.inter
+            .mapExprList(expr.slice(2), env)
+            .map((value) => this.requireVector(form, value));
+        const length = vectors[0].items.length;
+        if (vectors.some((vec) => vec.items.length !== length))
+            throw `Error: '${form}' requires vectors of equal length.`;
+        return { proc, vectors, length };
+    }
+    applyToVectorElements(proc, vectors, index, env) {
+        const args = vectors.map((vec) => this.inter.literalExpr(vec.items[index]));
+        return this.inter.evalExpr([proc, ...args], env);
+    }
+    vectorMap(expr, env) {
+        const { proc, vectors, length } = this.evalVectorProcedureArguments('vector-map', expr, env);
+        const items = [];
+        for (let i = 0; i < length; ++i)
+            items.push(this.applyToVectorElements(proc, vectors, i, env));
+        return new SchemeVector(items);
+    }
+    vectorForEach(expr, env) {
+        const { proc, vectors, length } = this.evalVectorProcedureArguments('vector-for-each', expr, env);
+        for (let i = 0; i < length; ++i)
+            this.applyToVectorElements(proc, vectors, i, env);
     }
 }
 //# sourceMappingURL=schemy.js.map

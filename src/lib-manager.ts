@@ -18,6 +18,8 @@ class LibManager {
         return new ExtLib(inter)
       case 'list-lib':
         return new ListLib(inter)
+      case 'vector-lib':
+        return new VectorLib(inter)
       case 'string-lib':
         return new StringLib(inter)
       case 'char-lib':

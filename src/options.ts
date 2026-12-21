@@ -1,6 +1,6 @@
 class Options {
   public printer: (...args: any[]) => any = console.log
-  public libs: string[] = ['core-lib', 'ext-lib', 'list-lib', 'string-lib', 'char-lib', 'symbol-lib']
+  public libs: string[] = ['core-lib', 'ext-lib', 'list-lib', 'vector-lib', 'string-lib', 'char-lib', 'symbol-lib']
   public extContext: any = this
   public extFunctions: any = {}
 

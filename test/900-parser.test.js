@@ -2,7 +2,7 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const { Parser, Printer, SchemeSymbol, SchemeChar } = require('../assets/js/schemy.js')
+const { Parser, Printer, SchemeSymbol, SchemeChar, SchemeVector } = require('../assets/js/schemy.js')
 
 const parser = new Parser()
 const sym = (name) => SchemeSymbol.intern(name)
@@ -70,6 +70,10 @@ describe('Parser', function () {
         chr('\n'),
         chr('A')
       ])
+    })
+
+    it('tokenizes vector literals', function () {
+      assert.deepStrictEqual(parser.tokenize("'#(1 2)"), ["'", '#(', 1, 2, ')'])
     })
   })
 
@@ -266,11 +270,31 @@ describe('Parser numbers and brackets', function () {
     assert.deepStrictEqual(parser.parse("'()"), [[sym('quote'), []]])
   })
 
+  it('quoted vector literal', function () {
+    assert.deepStrictEqual(parser.parse("'#(1 2)"), [[sym('quote'), new SchemeVector([1, 2])]])
+  })
+
+  it('empty vector literal', function () {
+    assert.deepStrictEqual(parser.parse("'#()"), [[sym('quote'), new SchemeVector([])]])
+  })
+
+  it('nested vector literals', function () {
+    assert.deepStrictEqual(parser.parse("'#(1 #(2) (3))"), [
+      [sym('quote'), new SchemeVector([1, new SchemeVector([2]), [3]])]
+    ])
+  })
+
+  it('vector literal in a quoted list', function () {
+    assert.deepStrictEqual(parser.parse("'(a #(1 2)) "), [[sym('quote'), [sym('a'), new SchemeVector([1, 2])]]])
+  })
+
   it('mismatched brackets throw', function () {
     assert.throws(() => parser.parse('([)]'), /Non-matching/)
     assert.throws(() => parser.parse('(]'), /Non-matching/)
     assert.throws(() => parser.parse('('), /Non-matching/)
     assert.throws(() => parser.parse(')'), /Non-matching/)
+    assert.throws(() => parser.parse('#(1 2'), /Non-matching/)
+    assert.throws(() => parser.parse('#(1 2]'), /Non-matching/)
   })
 
   it('quasiquote abbreviations', function () {
@@ -317,10 +341,24 @@ describe('Printer', function () {
     assert.strictEqual(Printer.write([1, 'a', true]), '(1 "a" #t)')
   })
 
+  it('prints vectors readably and in display mode', function () {
+    assert.strictEqual(Printer.write(new SchemeVector([1, sym('a'), true])), '#(1 a #t)')
+    assert.strictEqual(Printer.write(new SchemeVector([1, 'a', true])), '#(1 "a" #t)')
+    assert.strictEqual(Printer.display(new SchemeVector([1, 'a', true])), '#(1 a #t)')
+    assert.strictEqual(Printer.write(new SchemeVector([])), '#()')
+  })
+
   it('round-trips printed data through the parser', function () {
     const value = [sym('a'), 'b', chr('c'), [1, 2]]
     const printed = Printer.write(value)
     assert.strictEqual(printed, '(a "b" #\\c (1 2))')
+    assert.deepStrictEqual(parser.parse(printed)[0], value)
+  })
+
+  it('round-trips printed vectors through the parser', function () {
+    const value = new SchemeVector([sym('a'), 'b', chr('c'), new SchemeVector([1, 2])])
+    const printed = Printer.write(value)
+    assert.strictEqual(printed, '#(a "b" #\\c #(1 2))')
     assert.deepStrictEqual(parser.parse(printed)[0], value)
   })
 })

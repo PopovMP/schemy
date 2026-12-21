@@ -44,7 +44,7 @@ console.log(res) // -> 10
 const schemy = new Schemy()
 
 const res = schemy.evaluate('(scale 5)', {
-  libs: ['core-lib', 'ext-lib', 'list-lib', 'string-lib', 'char-lib', 'symbol-lib'],
+  libs: ['core-lib', 'ext-lib', 'list-lib', 'vector-lib', 'string-lib', 'char-lib', 'symbol-lib'],
   printer: (text) => console.log(text), // default: console.log
   extContext: { factor: 3 },
   extFunctions: {
@@ -55,7 +55,7 @@ const res = schemy.evaluate('(scale 5)', {
 })
 ```
 
-Available libraries: `core-lib`, `list-lib`, `string-lib`, `char-lib`, `symbol-lib`, `ext-lib` (functions passed via `extFunctions`).
+Available libraries: `core-lib`, `list-lib`, `vector-lib`, `string-lib`, `char-lib`, `symbol-lib`, `ext-lib` (functions passed via `extFunctions`).
 If `callback` is provided, the result (or an error message) is passed to it instead of being returned.
 
 ### JavaScript value mapping
@@ -97,6 +97,7 @@ corresponding Scheme types.
 #\x41                       ; character by Unicode code point
 |symbol with spaces|        ; escaped symbol literal
 '()  (1 2 3)  [1 2 3]       ; lists, () [] {} are interchangeable
+#(1 2 3)                    ; vector literal
 'symbol  '(1 2 3)           ; quote abbreviation
 `(a ,x ,@xs)                ; quasiquote, unquote, unquote-splicing abbreviations
 (λ (x) x)                   ; alias for lambda
@@ -421,6 +422,7 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (null? '())    ; => #t
 (pair? '(1))   ; => #t
 (list? '())    ; => #t
+(vector? '#(1 2)) ; => #t
 ```
 
 #### Arithmetic
@@ -519,6 +521,62 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (memq 'b '(a b c))                  ; => (b c)
 (assoc 'b '((a 1) (b 2)))           ; => (b 2)
 (assq 'b '((a 1) (b 2)))            ; => (b 2)
+```
+
+### Vector library (`vector-lib`)
+
+Vectors are fixed-length mutable sequences. Vector literals are written `#(...)` and are
+printed in the same notation. `make-vector` fills with an unspecified value when `fill`
+is omitted.
+
+#### Construction and access
+
+```scheme
+(vector 1 2 3)               ; => #(1 2 3)
+'#(1 2 3)                    ; => #(1 2 3)
+(make-vector 3 'x)           ; => #(x x x)
+(make-vector 2)              ; => #(#<unspecified> #<unspecified>)
+(vector-length '#(1 2 3))    ; => 3
+(vector-ref '#(a b c) 1)     ; => b
+(let ((v (vector 1 2 3)))
+  (vector-set! v 1 9)
+  v)                         ; => #(1 9 3)
+```
+
+#### Conversion
+
+```scheme
+(vector->list '#(1 2 3))           ; => (1 2 3)
+(vector->list '#(1 2 3 4) 1 3)     ; => (2 3)
+(list->vector '(1 2 3))            ; => #(1 2 3)
+(vector->string '#(#\a #\b #\c))   ; => "abc"
+(vector->string '#(#\a #\b #\c) 1) ; => "bc"
+(string->vector "abc")             ; => #(#\a #\b #\c)
+(string->vector "abc" 1 2)         ; => #(#\b)
+```
+
+#### Copying and filling
+
+```scheme
+(vector-copy '#(1 2 3 4) 1 3)         ; => #(2 3)
+(vector-append '#(1 2) '#(3 4))       ; => #(1 2 3 4)
+(let ((v (vector 1 2 3 4)))
+  (vector-copy! v 1 '#(8 9))
+  v)                                  ; => #(1 8 9 4)
+(let ((v (vector 1 2 3 4)))
+  (vector-fill! v 0 1 3)
+  v)                                  ; => #(1 0 0 4)
+```
+
+#### Iteration
+
+```scheme
+(vector-map (lambda (x) (* x 2)) '#(1 2 3)) ; => #(2 4 6)
+(vector-map + '#(1 2) '#(10 20))            ; => #(11 22)
+(vector-for-each display '#(1 2 3))         ; prints 123
+(let ((acc '()))
+  (vector-for-each (lambda (x) (set! acc (cons x acc))) '#(1 2 3))
+  (reverse acc))                            ; => (1 2 3)
 ```
 
 ### String library (`string-lib`)
@@ -647,6 +705,17 @@ Interned symbol value. Printed readably, with `|...|` escaping when needed.
 '(1 2 3)
 (list 1 2 3)
 (cons 1 (cons 2 (cons 3 '())))
+```
+
+### Vector
+
+Fixed-length mutable sequence. Vectors are written with `#(...)` and are a distinct type
+from lists.
+
+```scheme
+'#(1 2 3)
+(vector 1 2 3)
+(make-vector 3 0)
 ```
 
 ### String

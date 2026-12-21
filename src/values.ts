@@ -51,6 +51,14 @@ class SchemeChar {
   }
 }
 
+class SchemeVector {
+  public readonly items: any[]
+
+  constructor(items: any[]) {
+    this.items = items
+  }
+}
+
 class Closure {
   public readonly params: SchemeSymbol | any[]
   public readonly body: any[]
@@ -137,6 +145,10 @@ function isChar(value: any): value is SchemeChar {
   return value instanceof SchemeChar
 }
 
+function isVector(value: any): value is SchemeVector {
+  return value instanceof SchemeVector
+}
+
 function isClosure(value: any): value is Closure {
   return value instanceof Closure
 }
@@ -162,6 +174,7 @@ function typeName(value: any): string {
   if (value === null) return 'null'
   if (isSymbol(value)) return 'symbol'
   if (isChar(value)) return 'char'
+  if (isVector(value)) return 'vector'
   if (isClosure(value) || isBuiltinProc(value)) return 'procedure'
   if (isMultipleValues(value)) return 'values'
   if (Array.isArray(value)) return 'list'
@@ -182,15 +195,22 @@ function valueEqv(obj1: any, obj2: any): boolean {
   return valueEq(obj1, obj2)
 }
 
+function itemsEqual(items1: any[], items2: any[]): boolean {
+  if (items1.length !== items2.length) return false
+
+  for (let i: number = 0; i < items1.length; ++i) if (!valueEqual(items1[i], items2[i])) return false
+
+  return true
+}
+
 function valueEqual(obj1: any, obj2: any): boolean {
   if (valueEqv(obj1, obj2)) return true
 
+  if (isVector(obj1) || isVector(obj2)) return isVector(obj1) && isVector(obj2) && itemsEqual(obj1.items, obj2.items)
+
   if (!Array.isArray(obj1) || !Array.isArray(obj2)) return false
-  if (obj1.length !== obj2.length) return false
 
-  for (let i: number = 0; i < obj1.length; ++i) if (!valueEqual(obj1[i], obj2[i])) return false
-
-  return true
+  return itemsEqual(obj1, obj2)
 }
 
 function isPlainSymbolName(name: string): boolean {
@@ -206,12 +226,14 @@ function isPlainSymbolName(name: string): boolean {
 if (typeof module === 'object') {
   module.exports.SchemeSymbol = SchemeSymbol
   module.exports.SchemeChar = SchemeChar
+  module.exports.SchemeVector = SchemeVector
   module.exports.Closure = Closure
   module.exports.BuiltinProc = BuiltinProc
   module.exports.MultipleValues = MultipleValues
   module.exports.LiteralExpr = LiteralExpr
   module.exports.isSymbol = isSymbol
   module.exports.isChar = isChar
+  module.exports.isVector = isVector
   module.exports.typeName = typeName
   module.exports.valueEq = valueEq
   module.exports.valueEqv = valueEqv
