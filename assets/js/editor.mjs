@@ -1,6 +1,7 @@
 import { basicSetup } from 'codemirror'
+import { completeFromList } from '@codemirror/autocomplete'
 import { indentWithTab } from '@codemirror/commands'
-import { HighlightStyle, StreamLanguage, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, StreamLanguage, indentRange, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { Tag, tags } from '@lezer/highlight'
@@ -49,6 +50,12 @@ const builtinFunc = makeKeywords(
 
 const indentKeys = makeKeywords('begin define if lambda parse eval λ')
 
+const punctuationTokens = new Set(["'", '`', ',', '@', '.'])
+
+const completionWords = Array.from(new Set([...keywords, ...builtinFunc])).filter(
+  (word) => !punctuationTokens.has(word)
+)
+
 function isNumber(ch, stream) {
   if ((ch === '+' || ch === '-') && DIGIT.test(stream.peek() || '')) {
     stream.eatWhile(DIGIT)
@@ -93,7 +100,8 @@ const schemyLanguage = StreamLanguage.define({
 
   languageData: {
     commentTokens: { line: ';' },
-    closeBrackets: { brackets: ['(', '[', '{', '"'], before: ')]}:;>' }
+    closeBrackets: { brackets: ['(', '[', '{', '"'], before: ')]}:;>' },
+    autocomplete: completeFromList(completionWords)
   },
 
   startState(unit) {
@@ -234,19 +242,43 @@ const schemyTheme = EditorView.theme({
   '&.cm-focused': { outline: 'none' }
 })
 
-export function createEditor(parent) {
+export function formatCode(view) {
+  const changes = indentRange(view.state, 0, view.state.doc.length)
+  if (changes.empty) return false
+  view.dispatch({ changes })
+  return true
+}
+
+export function createEditor(parent, onChange) {
+  const extensions = [
+    basicSetup,
+    schemyLanguage,
+    syntaxHighlighting(schemyHighlightStyle),
+    schemyTheme,
+    indentUnit.of('    '),
+    EditorState.tabSize.of(4),
+    keymap.of([
+      indentWithTab,
+      {
+        key: 'Mod-Shift-f',
+        run(view) {
+          formatCode(view)
+          return true
+        }
+      }
+    ])
+  ]
+
+  if (typeof onChange === 'function') {
+    extensions.push(
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) onChange()
+      })
+    )
+  }
+
   return new EditorView({
     parent,
-    state: EditorState.create({
-      extensions: [
-        basicSetup,
-        schemyLanguage,
-        syntaxHighlighting(schemyHighlightStyle),
-        schemyTheme,
-        indentUnit.of('    '),
-        EditorState.tabSize.of(4),
-        keymap.of([indentWithTab])
-      ]
-    })
+    state: EditorState.create({ extensions })
   })
 }

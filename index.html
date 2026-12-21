@@ -2,39 +2,88 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Schemy of Scheme</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Schemy - Scheme Playground</title>
     <link rel="stylesheet" href="assets/css/style.css" />
     <link rel="icon" type="image/png" href="favicon.ico" />
   </head>
   <body>
-    <div class="wrapper">
-      <div class="main-bar">
-        <h1>(define Schemy (cdr Scheme))</h1>
-        <form>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <h1>(define Schemy (cdr Scheme))</h1>
+          <p class="tagline">A small Scheme interpreter that runs in your browser.</p>
+        </div>
+        <nav class="app-links" aria-label="Resources">
+          <a href="https://github.com/popovmp/schemy" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/PopovMP/schemy/blob/main/ReadMe.md" target="_blank" rel="noopener">Read Me</a>
+        </nav>
+      </header>
+
+      <main class="workspace">
+        <aside class="panel examples-panel" aria-label="Examples">
+          <div class="panel-header">
+            <h2>Examples</h2>
+            <button id="new-button" type="button" class="ghost-button" title="Start a blank snippet">New</button>
+          </div>
+          <input
+            id="example-search"
+            class="search-input"
+            type="search"
+            placeholder="Search examples..."
+            aria-label="Search examples"
+            autocomplete="off"
+          />
+          <div id="select-examples" class="examples-list"></div>
+          <p id="examples-empty" class="empty-state" hidden>No matching examples.</p>
+        </aside>
+
+        <section class="panel editor-panel" aria-label="Code editor">
+          <div class="panel-header">
+            <div class="editor-heading">
+              <h2 id="current-example-name">Example</h2>
+              <span id="dirty-badge" class="badge" hidden>edited</span>
+            </div>
+            <div class="toolbar" role="group" aria-label="Editor actions">
+              <button id="run-button" type="button" class="primary-button" title="Run code (Ctrl+R)">
+                <span class="run-icon" aria-hidden="true">&#9654;</span> Run
+              </button>
+              <button id="format-button" type="button" class="ghost-button" title="Re-indent code">Format</button>
+              <button id="reset-button" type="button" class="ghost-button" title="Reset to the original code">
+                Reset
+              </button>
+              <button id="share-button" type="button" class="ghost-button" title="Copy a link to this code">
+                Share
+              </button>
+            </div>
+          </div>
           <div id="code-area"></div>
-          <br />
-          <button id="run-button">Run</button>
-        </form>
+          <p class="hotkeys-hint">
+            <kbd>Ctrl</kbd>+<kbd>R</kbd> run &middot; <kbd>Ctrl</kbd>+<kbd>K</kbd> clear output &middot;
+            <kbd>Ctrl</kbd>+<kbd>L</kbd> insert &lambda; &middot; <kbd>Tab</kbd> indent
+          </p>
+        </section>
 
-        <form>
-          <label for="code-output" style="display: none">output</label><br />
-          <textarea id="code-output" name="code"></textarea>
-        </form>
-
-        <p class="hotkeys-hint">Hot keys: Ctrl + R - run, Ctrl + K - clear output, Ctrl + L - insert λ</p>
-        <p class="hotkeys-hint" id="running-time">Run time: 0ms.</p>
-      </div>
-
-      <div class="link-bar">
-        <h2>About</h2>
-        <a href="https://github.com/popovmp/schemy">GitHub</a>
-        <br />
-        <a href="https://github.com/PopovMP/schemy/blob/main/ReadMe.md">Read Me</a>
-        <br />
-        <h2>Examples</h2>
-        <div id="select-examples"></div>
-      </div>
+        <section class="panel output-panel" aria-label="Output">
+          <div class="panel-header">
+            <h2>Output</h2>
+            <div class="output-tools">
+              <span id="running-time" class="run-time">Not run yet</span>
+              <button id="copy-output-button" type="button" class="ghost-button" title="Copy output">Copy</button>
+              <button id="clear-output-button" type="button" class="ghost-button" title="Clear output (Ctrl+K)">
+                Clear
+              </button>
+            </div>
+          </div>
+          <div class="output-body">
+            <pre id="code-output" class="output" aria-live="polite"></pre>
+            <p id="output-empty" class="empty-state output-empty">Run your code to see the output here.</p>
+          </div>
+        </section>
+      </main>
     </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="assets/js/schemy.js"></script>
     <script src="assets/js/code-examples.js"></script>
