@@ -1,4 +1,3 @@
-
 .wrapper {
   background-color: #fff;
   color: #444;
@@ -48,13 +47,15 @@ code {
   background-color: #e8e8e8;
 }
 
-
-.CodeMirror {border: 1px solid black; font-size:16px}
+.CodeMirror {
+  border: 1px solid black;
+  font-size: 16px;
+}
 
 #run-button {
-  background-color: #4CAF50;
+  background-color: #4caf50;
   border: none;
-  color: #FFFFFF;
+  color: #ffffff;
   padding: 10px 24px;
   text-align: center;
   -webkit-transition-duration: 0.4s;
@@ -66,5 +67,5 @@ code {
 }
 
 #run-button:hover {
-  background-color: #4CAF50;
+  background-color: #4caf50;
 }

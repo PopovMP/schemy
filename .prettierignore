@@ -1,0 +1,9 @@
+node_modules
+package-lock.json
+favicon.ico
+.idea
+schemy-local-storage
+assets/codemirror
+assets/js/schemy.js
+assets/js/schemy.js.map
+assets/js/schemy.tsbuildinfo

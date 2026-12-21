@@ -1,55 +1,53 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Schemy of Scheme</title>
-  <link rel="stylesheet" href="assets/css/style.css"/>
-  <link rel="stylesheet" href="assets/codemirror/codemirror.css"/>
-  <link rel="stylesheet" href="assets/codemirror/schemy-color.css"/>
-  <link rel="icon" type="image/png" href="favicon.ico">
-</head>
-<body>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Schemy of Scheme</title>
+    <link rel="stylesheet" href="assets/css/style.css" />
+    <link rel="stylesheet" href="assets/codemirror/codemirror.css" />
+    <link rel="stylesheet" href="assets/codemirror/schemy-color.css" />
+    <link rel="icon" type="image/png" href="favicon.ico" />
+  </head>
+  <body>
+    <div class="wrapper">
+      <div class="main-bar">
+        <h1>(define Schemy (cdr Scheme))</h1>
+        <form>
+          <label for="code-area" style="display: none">Try Schemy</label>
+          <textarea id="code-area" name="code"></textarea><br />
+          <button id="run-button">Run</button>
+        </form>
 
-<div class="wrapper">
-  <div class="main-bar">
-    <h1>(define Schemy (cdr Scheme))</h1>
-    <form>
-      <label for="code-area" style="display: none">Try Schemy</label>
-      <textarea id="code-area" name="code"></textarea><br/>
-      <button id="run-button">Run</button>
-    </form>
+        <form>
+          <label for="code-output" style="display: none">output</label><br />
+          <textarea id="code-output" name="code"></textarea>
+        </form>
 
-    <form>
-      <label for="code-output" style="display: none">output</label><br/>
-      <textarea id="code-output" name="code"></textarea>
-    </form>
+        <p class="hotkeys-hint">Hot keys: Ctrl + R - run, Ctrl + K - clear output, Ctrl + L - insert λ</p>
+        <p class="hotkeys-hint" id="running-time">Run time: 0ms.</p>
+      </div>
 
-    <p class="hotkeys-hint">Hot keys: Ctrl + R - run, Ctrl + K - clear output, Ctrl + L - insert λ</p>
-    <p class="hotkeys-hint" id="running-time">Run time: 0ms.</p>
-  </div>
+      <div class="link-bar">
+        <h2>About</h2>
+        <a href="https://github.com/popovmp/schemy">GitHub</a>
+        <br />
+        <a href="https://github.com/PopovMP/schemy/blob/main/ReadMe.md">Read Me</a>
+        <br />
+        <h2>Examples</h2>
+        <div id="select-examples"></div>
+      </div>
+    </div>
 
-  <div class="link-bar">
-    <h2>About</h2>
-    <a href="https://github.com/popovmp/schemy">GitHub</a>
-    <br>
-    <a href="https://github.com/PopovMP/schemy/blob/main/ReadMe.md">Read Me</a>
-    <br>
-    <h2>Examples</h2>
-    <div id="select-examples"></div>
-  </div>
-</div>
+    <script src="assets/js/schemy.js"></script>
+    <script src="assets/js/code-examples.js"></script>
+    <script src="assets/js/index.js"></script>
 
-<script src="assets/js/schemy.js"></script>
-<script src="assets/js/code-examples.js"></script>
-<script src="assets/js/index.js"></script>
+    <script src="assets/codemirror/codemirror.js"></script>
+    <script src="assets/codemirror/schemy-mode.js"></script>
+    <script src="assets/codemirror/matchbrackets.js"></script>
 
-<script src="assets/codemirror/codemirror.js"></script>
-<script src="assets/codemirror/schemy-mode.js"></script>
-<script src="assets/codemirror/matchbrackets.js"></script>
-
-<script>
-	initialize()
-</script>
-
-</body>
+    <script>
+      initialize()
+    </script>
+  </body>
 </html>

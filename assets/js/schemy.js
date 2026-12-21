@@ -58,36 +58,36 @@ class Interpreter {
     isDebug;
     libs;
     specialForms = {
-        'and': this.evalAnd,
-        'apply': this.evalApply,
-        'begin': this.evalBegin,
-        'case': this.evalCase,
-        'cond': this.evalCond,
-        'debug': this.evalDebug,
-        'define': this.evalDefine,
+        and: this.evalAnd,
+        apply: this.evalApply,
+        begin: this.evalBegin,
+        case: this.evalCase,
+        cond: this.evalCond,
+        debug: this.evalDebug,
+        define: this.evalDefine,
         'define-values': this.evalDefineValues,
-        'display': this.evalDisplay,
-        'do': this.evalDo,
-        'eval': this.evalEval,
-        'format': this.evalFormat,
-        'if': this.evalIf,
-        'lambda': this.evalLambda,
-        'let': this.evalLet,
+        display: this.evalDisplay,
+        do: this.evalDo,
+        eval: this.evalEval,
+        format: this.evalFormat,
+        if: this.evalIf,
+        lambda: this.evalLambda,
+        let: this.evalLet,
         'let*': this.evalLet,
         'let*-values': this.evalLet,
         'let-values': this.evalLet,
-        'letrec': this.evalLet,
+        letrec: this.evalLet,
         'letrec*': this.evalLet,
-        'newline': this.evalNewline,
-        'or': this.evalOr,
-        'parse': this.evalParse,
-        'quasiquote': this.evalQuasiquote,
-        'quote': this.evalQuote,
-        'raise': this.evalRaise,
+        newline: this.evalNewline,
+        or: this.evalOr,
+        parse: this.evalParse,
+        quasiquote: this.evalQuasiquote,
+        quote: this.evalQuote,
+        raise: this.evalRaise,
         'set!': this.evalSet,
-        'unless': this.evalUnless,
-        'values': this.evalValues,
-        'when': this.evalWhen,
+        unless: this.evalUnless,
+        values: this.evalValues,
+        when: this.evalWhen
     };
     builtinHash = {};
     options;
@@ -150,9 +150,7 @@ class Interpreter {
         for (let i = 0; i < argTypes.length; ++i) {
             const argType = argTypes[i];
             const isRequired = !Array.isArray(argType);
-            args[i] = isRequired || i + 1 < expr.length
-                ? this.evalExpr(expr[i + 1], env)
-                : argTypes[i][1];
+            args[i] = isRequired || i + 1 < expr.length ? this.evalExpr(expr[i + 1], env) : argTypes[i][1];
             this.assertArgType(expr[0], args[i], (isRequired ? argType : argType[0]));
         }
         return args;
@@ -173,9 +171,7 @@ class Interpreter {
         return typeof obj !== 'boolean' || obj;
     }
     evalCallArgs(expr, env) {
-        const args = Array.isArray(expr) && expr[0] === 'list'
-            ? expr.slice(1)
-            : this.evalExpr(expr, env);
+        const args = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env);
         for (let i = 0; i < args.length; ++i) {
             const arg = args[i];
             if (typeof arg === 'string')
@@ -197,7 +193,11 @@ class Interpreter {
             args[i - 1] = this.evalExpr(expr[i], env);
         const params = closure[1];
         const body = closure[2];
-        const closureEnv = closure[3].concat([['#scope', procId], ['#args', args], ['#name', procId]]);
+        const closureEnv = closure[3].concat([
+            ['#scope', procId],
+            ['#args', args],
+            ['#name', procId]
+        ]);
         const scopeStart = closureEnv.length - 1;
         const argsCount = args.length;
         const paramsCount = Array.isArray(params) ? params.length : -1;
@@ -277,9 +277,7 @@ class Interpreter {
             throw 'Error: Empty begin';
         env.push(['#scope', 'begin']);
         const scopeStart = env.length - 1;
-        const res = expr.length === 2
-            ? this.evalExpr(expr[1], env)
-            : this.evalExprList(expr.slice(1), env);
+        const res = expr.length === 2 ? this.evalExpr(expr[1], env) : this.evalExprList(expr.slice(1), env);
         if (Array.isArray(res) && res[0] === 'closure')
             env.splice(scopeStart, 1);
         else
@@ -307,9 +305,7 @@ class Interpreter {
             this.bindLetStarValues(expr[1], env);
         else
             this.bindLetVariables(proc, expr[1], env);
-        const res = expr.length === 3
-            ? this.evalExpr(expr[2], env)
-            : this.evalExprList(expr.slice(2), env);
+        const res = expr.length === 3 ? this.evalExpr(expr[2], env) : this.evalExprList(expr.slice(2), env);
         if (Array.isArray(res) && res[0] === 'closure')
             env.splice(scopeStart, 1);
         else
@@ -323,9 +319,7 @@ class Interpreter {
         const vars = expr[2].map((binding) => binding[0]);
         const values = expr[2].map((binding) => binding[1]);
         const body = expr.slice(3);
-        const begin = ['begin',
-            ['define', name, ['lambda', [...vars], ...body]],
-            [name, ...values]];
+        const begin = ['begin', ['define', name, ['lambda', [...vars], ...body]], [name, ...values]];
         return this.evalBegin(begin, env);
     }
     bindLetVariables(form, bindings, env) {
@@ -405,9 +399,7 @@ class Interpreter {
                     Env.set(binding[0], stepValues.shift(), 'step', env);
             }
         }
-        const res = expr[2].length === 2
-            ? this.evalExpr(expr[2][1], env)
-            : this.evalExprList(expr[2].slice(1), env);
+        const res = expr[2].length === 2 ? this.evalExpr(expr[2][1], env) : this.evalExprList(expr[2].slice(1), env);
         Env.clear('#scope', env);
         return res;
     }
@@ -438,9 +430,7 @@ class Interpreter {
         }
     }
     evalIf(expr, env) {
-        return this.isTrue(this.evalExpr(expr[1], env))
-            ? this.evalExpr(expr[2], env)
-            : this.evalExpr(expr[3], env);
+        return this.isTrue(this.evalExpr(expr[1], env)) ? this.evalExpr(expr[2], env) : this.evalExpr(expr[3], env);
     }
     evalUnless(expr, env) {
         if (expr.length === 1)
@@ -478,9 +468,7 @@ class Interpreter {
         env.push(['#scope', 'cond']);
         for (const clause of clauses) {
             if (clause[0] === 'else' || this.isTrue(this.evalExpr(clause[0], env))) {
-                const res = clause.length === 2
-                    ? this.evalExpr(clause[1], env)
-                    : this.evalExprList(clause.slice(1), env);
+                const res = clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
                 Env.clear('#scope', env);
                 return res;
             }
@@ -496,14 +484,11 @@ class Interpreter {
                 throw `Error: 'case' requires datum to be in a list. Given: ${Printer.stringify(datum)}`;
             if (clause.length <= 1)
                 throw `Error: 'case' requires a clause with one or more expressions.`;
-            const isMatch = datum === 'else' ||
-                datum.some((e) => e === key || (e[0] === 'string' && e[1] === key));
+            const isMatch = datum === 'else' || datum.some((e) => e === key || (e[0] === 'string' && e[1] === key));
             if (!isMatch)
                 continue;
             env.push(['#scope', 'case']);
-            const res = clause.length === 2
-                ? this.evalExpr(clause[1], env)
-                : this.evalExprList(clause.slice(1), env);
+            const res = clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
             Env.clear('#scope', env);
             return res;
         }
@@ -518,7 +503,7 @@ class Interpreter {
     }
     evalQuote(expr) {
         if (expr.length !== 2)
-            throw 'Error: \'quote\' requires 1 argument. Given: ' + (expr.length - 1);
+            throw "Error: 'quote' requires 1 argument. Given: " + (expr.length - 1);
         return expr[1];
     }
     evalQuasiquote(expr, env) {
@@ -575,13 +560,12 @@ class Interpreter {
         this.options.printer(`Expression:\n${Printer.stringify(expr)}\n`);
     }
     assertArity(expr, argsCount, optionalCount) {
-        const argText = (count) => count === 1 ? '1 argument' : count + ' arguments';
+        const argText = (count) => (count === 1 ? '1 argument' : count + ' arguments');
         if (optionalCount === 0 && expr.length !== argsCount + 1)
             throw `Error: '${expr[0]}' requires ${argText(argsCount)}. Given: ${argText(expr.length - 1)}`;
-        if (optionalCount !== 0 &&
-            (expr.length - 1 < argsCount - optionalCount || expr.length - 1 > argsCount)) {
-            throw `Error: '${expr[0]}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
-                ` Given: ${argText(expr.length - 1)}`;
+        if (optionalCount !== 0 && (expr.length - 1 < argsCount - optionalCount || expr.length - 1 > argsCount)) {
+            throw (`Error: '${expr[0]}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
+                ` Given: ${argText(expr.length - 1)}`);
         }
     }
     assertArgType(name, arg, argType) {
@@ -591,38 +575,102 @@ class Interpreter {
     argToStr(arg) {
         const maxLength = 25;
         const argText = Printer.stringify(arg);
-        return argText.length > maxLength
-            ? argText.substring(0, maxLength) + '...'
-            : argText;
+        return argText.length > maxLength ? argText.substring(0, maxLength) + '...' : argText;
     }
 }
-const XMLHttpRequestLib = (typeof XMLHttpRequest === 'function')
-    ? XMLHttpRequest
-    : require('xmlhttprequest').XMLHttpRequest;
-const localStorageLib = (typeof localStorage === 'object' && localStorage !== null)
-    ? localStorage
-    : new (require('node-localstorage').LocalStorage)('./schemy-local-storage');
+class FileLocalStorage {
+    dirPath;
+    filePath;
+    constructor(dirPath) {
+        this.dirPath = dirPath;
+        this.filePath = dirPath + '/storage.json';
+    }
+    getItem(key) {
+        const storage = this.readStorage();
+        return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null;
+    }
+    setItem(key, value) {
+        const storage = this.readStorage();
+        storage[key] = String(value);
+        this.writeStorage(storage);
+    }
+    readStorage() {
+        const fs = require('node:fs');
+        if (!fs.existsSync(this.filePath))
+            return {};
+        const text = fs.readFileSync(this.filePath, 'utf8');
+        if (text.trim().length === 0)
+            return {};
+        try {
+            const parsed = JSON.parse(text);
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        }
+        catch {
+            return {};
+        }
+    }
+    writeStorage(storage) {
+        const fs = require('node:fs');
+        fs.mkdirSync(this.dirPath, { recursive: true });
+        fs.writeFileSync(this.filePath, JSON.stringify(storage, null, 2), 'utf8');
+    }
+}
+let localStorageLib = null;
+function getLocalStorage() {
+    if (localStorageLib)
+        return localStorageLib;
+    if (typeof window !== 'undefined' && window.localStorage)
+        localStorageLib = window.localStorage;
+    else
+        localStorageLib = new FileLocalStorage('./schemy-local-storage');
+    return localStorageLib;
+}
+class HttpClient {
+    static get(url, callback) {
+        if (typeof window === 'undefined')
+            HttpClient.nodeGet(url, callback);
+        else
+            HttpClient.browserGet(url, callback);
+    }
+    static nodeGet(url, callback) {
+        const lib = url.startsWith('https:') ? require('node:https') : require('node:http');
+        const request = lib.get(url, (response) => {
+            if (response.statusCode !== 200) {
+                response.resume();
+                throw `Error: GET: ${url}, status code: ${response.statusCode}`;
+            }
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk) => (body += chunk));
+            response.on('end', () => callback(body));
+        });
+        request.on('error', (e) => {
+            throw `Error: GET: ${url}, ${e.message}`;
+        });
+    }
+    static browserGet(url, callback) {
+        fetch(url)
+            .then((response) => {
+            if (!response.ok)
+                throw new Error(`status code: ${response.status}`);
+            return response.text();
+        })
+            .then((text) => callback(text))
+            .catch((e) => {
+            throw `Error: GET: ${url}, ${e.message}`;
+        });
+    }
+}
 class IoService {
     static get(url, callback) {
-        const xmlHttp = new XMLHttpRequestLib();
-        xmlHttp.onreadystatechange = readyStateChange;
-        xmlHttp.onerror = error;
-        xmlHttp.open('GET', url, true);
-        xmlHttp.send();
-        function readyStateChange() {
-            if (xmlHttp.readyState === 4 && xmlHttp.status === 200)
-                callback(xmlHttp.responseText);
-        }
-        function error(e) {
-            throw `Error: GET: ${url}, ${e.message}`;
-        }
+        HttpClient.get(url, callback);
     }
     static setItemToLocalStorage(key, item) {
         try {
             if (typeof item === 'string')
-                localStorageLib.setItem(key, item);
+                getLocalStorage().setItem(key, item);
             else
-                localStorageLib.setItem(key, JSON.stringify(item));
+                getLocalStorage().setItem(key, JSON.stringify(item));
         }
         catch (e) {
             throw `Error: Set item to local storage: ${key}, ${e.message}`;
@@ -630,7 +678,7 @@ class IoService {
     }
     static getItemFromLocalStorage(key) {
         try {
-            const value = localStorageLib.getItem(key);
+            const value = getLocalStorage().getItem(key);
             return value && JSON.parse(value);
         }
         catch (e) {
@@ -722,19 +770,22 @@ class Options {
 class Parser {
     isOpenParen = (ch) => ['(', '[', '{'].includes(ch);
     isCloseParen = (ch) => [')', ']', '}'].includes(ch);
-    isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', '\'', '`', ','].includes(ch);
+    isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', "'", '`', ','].includes(ch);
     isWhiteSpace = (ch) => [' ', '\t', '\r', '\n'].includes(ch);
     isLineComment = (ch) => ch === ';';
     isTextNumber = (tx) => /^[-+]?\d+(?:\.\d+)*$/.test(tx);
     parse(codeText) {
         const fixedText = codeText
             .replace(/λ/g, 'lambda')
-            .replace(/'\([ \t\r\n]*\)/g, '\'()')
+            .replace(/'\([ \t\r\n]*\)/g, "'()")
             .replace(/\(string[ \t\r\n]*\)/g, '""')
             .replace(/\\n/g, '\n')
             .replace(/\\t/g, '\t')
             .replace(/\\"/g, '""');
-        const abbrevList = [['\'', 'quote'], ['`', 'quasiquote']];
+        const abbrevList = [
+            ["'", 'quote'],
+            ['`', 'quasiquote']
+        ];
         const codeList = this.tokenize(fixedText);
         this.checkMatchingParens(codeList);
         const abbrevResolved = this.expandAbbreviations(codeList, abbrevList);
@@ -758,9 +809,12 @@ class Parser {
         const pushLexeme = (lexeme) => {
             if (lexeme === '')
                 return;
-            const value = this.isTextNumber(lexeme) ? Number(lexeme)
-                : lexeme === '#t' ? true
-                    : lexeme === '#f' ? false
+            const value = this.isTextNumber(lexeme)
+                ? Number(lexeme)
+                : lexeme === '#t'
+                    ? true
+                    : lexeme === '#f'
+                        ? false
                         : lexeme;
             output.push(value);
         };
@@ -848,9 +902,7 @@ class Parser {
                 flag = false;
             }
         }
-        return output.length > input.length
-            ? this.expandListAbbreviation(output, abbrevChar, fullForm)
-            : output;
+        return output.length > input.length ? this.expandListAbbreviation(output, abbrevChar, fullForm) : output;
     }
     nest(input) {
         let i = -1;
@@ -862,7 +914,7 @@ class Parser {
             if (['{', '[', '('].includes(curr) && prev !== 'string')
                 return list.concat([pass([])]).concat(pass([]));
             if ([')', ']', '}'].includes(curr)) {
-                if (prev === 'string' && input[i - 2] !== '(' || prev !== 'string')
+                if ((prev === 'string' && input[i - 2] !== '(') || prev !== 'string')
                     return list;
             }
             return pass(list.concat(curr));
@@ -911,10 +963,9 @@ class Printer {
     static stringify(input) {
         const texts = [];
         const isOpenParen = (c) => ['{', '[', '('].includes(c);
-        const isQuoteAbbrev = (c) => c === '\'';
+        const isQuoteAbbrev = (c) => c === "'";
         const lastChar = () => texts[texts.length - 1][texts[texts.length - 1].length - 1];
-        const space = () => texts[texts.length - 1].length === 0 ||
-            isOpenParen(lastChar()) || isQuoteAbbrev(lastChar()) ? '' : ' ';
+        const space = () => texts[texts.length - 1].length === 0 || isOpenParen(lastChar()) || isQuoteAbbrev(lastChar()) ? '' : ' ';
         function printClosure(closure) {
             texts.push('lambda (');
             loop(closure[1]);
@@ -923,12 +974,12 @@ class Printer {
         }
         function printQuote(obj) {
             if (Array.isArray(obj)) {
-                texts.push(space() + '\'(');
+                texts.push(space() + "'(");
                 loop(obj);
                 texts.push(')');
             }
             else {
-                texts.push(space() + '\'' + obj);
+                texts.push(space() + "'" + obj);
             }
         }
         function loop(lst) {
@@ -954,11 +1005,7 @@ class Printer {
             }
             else {
                 const val = String(element);
-                const finalVal = val === 'true'
-                    ? '#t'
-                    : val === 'false'
-                        ? '#f'
-                        : val;
+                const finalVal = val === 'true' ? '#t' : val === 'false' ? '#f' : val;
                 texts.push(space() + finalVal);
             }
             loop(lst.slice(1));
@@ -1019,7 +1066,7 @@ class CoreLib {
         '-': this.subtract,
         '*': this.multiply,
         '/': this.divide,
-        'modulo': this.modulo,
+        modulo: this.modulo,
         'zero?': this.isZero,
         '=': this.numEqual,
         '!=': this.numNotEqual,
@@ -1029,7 +1076,7 @@ class CoreLib {
         '<=': this.numLowerOrEqual,
         'eq?': this.isEq,
         'equal?': this.isEqual,
-        'not': this.not,
+        not: this.not
     };
     builtinFunc;
     builtinHash = {};
@@ -1117,7 +1164,7 @@ class CoreLib {
     divide(expr, env) {
         const [num1, num2] = this.inter.evalArgs(['number', 'number'], expr, env);
         if (num2 === 0)
-            throw 'Error: \'/\' division by zero.';
+            throw "Error: '/' division by zero.";
         return num1 / num2;
     }
     modulo(expr, env) {
@@ -1154,8 +1201,7 @@ class CoreLib {
     }
     isEq(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
-        return obj1 === obj2 ||
-            (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0);
+        return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0);
     }
     isEqual(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
@@ -1188,24 +1234,24 @@ class ExtLib {
 class ListLib {
     inter;
     methods = {
-        'list': this.list,
-        'cons': this.cons,
-        'car': this.car,
-        'cdr': this.cdr,
-        'caar': this.caar,
-        'cadr': this.cadr,
-        'cdar': this.cdar,
-        'cddr': this.cddr,
-        'caddr': this.caddr,
-        'cadddr': this.cadddr,
-        'caddddr': this.caddddr,
-        'append': this.append,
-        'length': this.length,
+        list: this.list,
+        cons: this.cons,
+        car: this.car,
+        cdr: this.cdr,
+        caar: this.caar,
+        cadr: this.cadr,
+        cdar: this.cdar,
+        cddr: this.cddr,
+        caddr: this.caddr,
+        cadddr: this.cadddr,
+        caddddr: this.caddddr,
+        append: this.append,
+        length: this.length,
         'list-ref': this.listRef,
         'list-tail': this.listTail,
         'make-list': this.makeList,
-        'map': this.map,
-        'reverse': this.reverse,
+        map: this.map,
+        reverse: this.reverse
     };
     builtinFunc;
     builtinHash = {};
@@ -1226,11 +1272,7 @@ class ListLib {
     }
     cons(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
-        return Array.isArray(obj2)
-            ? obj2.length === 0
-                ? [obj1]
-                : [obj1, ...obj2]
-            : [obj1, obj2];
+        return Array.isArray(obj2) ? (obj2.length === 0 ? [obj1] : [obj1, ...obj2]) : [obj1, obj2];
     }
     car(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
@@ -1313,18 +1355,18 @@ class ListLib {
     map(expr, env) {
         const proc = expr[1];
         const args = this.inter.evalCallArgs(expr[2], env);
-        return args.map(item => this.inter.evalExpr([proc, item], env));
+        return args.map((item) => this.inter.evalExpr([proc, item], env));
     }
 }
 class StringLib {
     inter;
     methods = {
-        'string': this.string,
+        string: this.string,
         'string-append': this.stringAppend,
         'string-length': this.stringLength,
         'string->number': this.stringToNumber,
         'string->uppercase': this.stringToUppercase,
-        'string->downcase': this.stringToDowncase,
+        'string->downcase': this.stringToDowncase
     };
     builtinFunc;
     builtinHash = {};
@@ -1339,11 +1381,12 @@ class StringLib {
     }
     string(expr, _env) {
         if (expr.length !== 2)
-            throw 'Error: \'string\' requires 1 argument. Given: ' + (expr.length - 1);
+            throw "Error: 'string' requires 1 argument. Given: " + (expr.length - 1);
         return expr[1];
     }
     stringAppend(expr, env) {
-        return this.inter.mapExprList(expr.slice(1), env)
+        return this.inter
+            .mapExprList(expr.slice(1), env)
             .map(Printer.stringify)
             .reduce((acc, e) => acc + e);
     }

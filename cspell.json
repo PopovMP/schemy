@@ -1,0 +1,24 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "dictionaries": ["schemy"],
+  "dictionaryDefinitions": [
+    {
+      "name": "schemy",
+      "path": "./cspell-words.txt",
+      "addWords": true
+    }
+  ],
+  "ignorePaths": [
+    ".git/**",
+    ".idea/**",
+    "node_modules/**",
+    "schemy-local-storage/**",
+    "assets/codemirror/**",
+    "assets/js/schemy.js",
+    "assets/js/schemy.js.map",
+    "assets/js/schemy.tsbuildinfo",
+    "package-lock.json",
+    "favicon.ico"
+  ]
+}

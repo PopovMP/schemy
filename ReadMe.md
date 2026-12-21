@@ -1,6 +1,6 @@
 # Minimal Scheme
 
-## Use on  server
+## Use on server
 
     npm install
     npm run build
@@ -9,7 +9,7 @@
 Execute code:
 
 ```javascript
-const Schemy = require("../bin/schemy.js").Schemy
+const Schemy = require('../bin/schemy.js').Schemy
 const schemy = new Schemy()
 
 const code = `(define a 5)
@@ -37,6 +37,7 @@ console.log(res) // -> 10
 ## Forms
 
 ### Quote
+
 ```scheme
 (quote <expression>)
 '<expression>
@@ -49,6 +50,7 @@ console.log(res) // -> 10
 ```
 
 ### Lambda
+
 Accepts zero or more bound parameters.
 Evaluates and returns the value of the body expression.
 
@@ -58,6 +60,7 @@ Evaluates and returns the value of the body expression.
 ```
 
 ### Condition
+
 Contains three expressions
 
 ```scheme
@@ -67,6 +70,7 @@ Contains three expressions
 ```
 
 ### Block of code
+
 Evaluates all expressions in order.
 Returns the value of the last expression
 
@@ -112,6 +116,7 @@ Returns the value of the last expression
 ## Standard procedures
 
 ### Confirm data type:
+
 ```scheme
 (number?  e)
 (symbol?  e)

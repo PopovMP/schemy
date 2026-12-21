@@ -1,255 +1,248 @@
 class CoreLib implements ILib {
-	private readonly inter: Interpreter
-	private readonly methods: Record<string, (expr: any[], env: any[]) => any> = {
-		// Types
-		'atom?'   : this.isAtom,
-		'boolean?': this.isBoolean,
-		'number?' : this.isNumber,
-		'string?' : this.isString,
-		'null?'   : this.isNull,
-		'pair?'   : this.isPair,
-		'list?'   : this.isList,
-
-		// Primitive numerical procedures
-		'+': this.add,
-		'-': this.subtract,
-		'*': this.multiply,
-		'/': this.divide,
-		'modulo' : this.modulo,
-		'zero?'  : this.isZero,
-
-		// Numerical comparison
-		'=' : this.numEqual,
-		'!=': this.numNotEqual,
-		'>' : this.numGreater,
-		'>=': this.numGreaterOrEqual,
-		'<' : this.numLower,
-		'<=': this.numLowerOrEqual,
-
-		// General comparison
-		'eq?'   : this.isEq,
-		'equal?': this.isEqual,
-
-		'not': this.not,
-	}
-
-	public readonly builtinFunc: string[]
-	public readonly builtinHash: Record<string, boolean> = {}
-
-	constructor(interpreter: Interpreter) {
-		this.inter = interpreter
-
-		this.builtinFunc = Object.keys(this.methods)
-
-		for (const func of this.builtinFunc)
-			this.builtinHash[func] = true
-	}
-
-	public libEvalExpr(expr: any[], env: any[]): any {
-		return this.methods[expr[0]].call(this, expr, env)
-	}
-
-	// (atom? expr)
-	private isAtom(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
-
-		return !Array.isArray(obj) || obj.length === 0
-	}
+  private readonly inter: Interpreter
+  private readonly methods: Record<string, (expr: any[], env: any[]) => any> = {
+    // Types
+    'atom?': this.isAtom,
+    'boolean?': this.isBoolean,
+    'number?': this.isNumber,
+    'string?': this.isString,
+    'null?': this.isNull,
+    'pair?': this.isPair,
+    'list?': this.isList,
+
+    // Primitive numerical procedures
+    '+': this.add,
+    '-': this.subtract,
+    '*': this.multiply,
+    '/': this.divide,
+    modulo: this.modulo,
+    'zero?': this.isZero,
+
+    // Numerical comparison
+    '=': this.numEqual,
+    '!=': this.numNotEqual,
+    '>': this.numGreater,
+    '>=': this.numGreaterOrEqual,
+    '<': this.numLower,
+    '<=': this.numLowerOrEqual,
+
+    // General comparison
+    'eq?': this.isEq,
+    'equal?': this.isEqual,
+
+    not: this.not
+  }
+
+  public readonly builtinFunc: string[]
+  public readonly builtinHash: Record<string, boolean> = {}
 
-	// (boolean? expr)
-	private isBoolean(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  constructor(interpreter: Interpreter) {
+    this.inter = interpreter
 
-		return typeof obj === 'boolean'
-	}
+    this.builtinFunc = Object.keys(this.methods)
 
-	// (number? expr)
-	private isNumber(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+    for (const func of this.builtinFunc) this.builtinHash[func] = true
+  }
 
-		return typeof obj === 'number'
-	}
+  public libEvalExpr(expr: any[], env: any[]): any {
+    return this.methods[expr[0]].call(this, expr, env)
+  }
 
-	// (string? expr)
-	private isString(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  // (atom? expr)
+  private isAtom(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		return typeof obj === 'string'
-	}
+    return !Array.isArray(obj) || obj.length === 0
+  }
 
-	// (null? expr)
-	private isNull(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  // (boolean? expr)
+  private isBoolean(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		return Array.isArray(obj) && obj.length === 0
-	}
+    return typeof obj === 'boolean'
+  }
 
-	// (pair? expr)
-	private isPair(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  // (number? expr)
+  private isNumber(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		return Array.isArray(obj) && obj.length > 0
-	}
+    return typeof obj === 'number'
+  }
 
-	// (list? expr)
-	private isList(expr: any[], env: any[]): boolean {
-		const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  // (string? expr)
+  private isString(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		return Array.isArray(obj)
-	}
+    return typeof obj === 'string'
+  }
 
-	// (+ num1 num2 ...)
-	private add(expr: any[], env: any[]): number {
-		if (expr.length === 1)
-			return 0
+  // (null? expr)
+  private isNull(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		if (expr.length === 2) {
-			const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+    return Array.isArray(obj) && obj.length === 0
+  }
 
-			return num
-		}
+  // (pair? expr)
+  private isPair(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		if (expr.length === 3) {
-			const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+    return Array.isArray(obj) && obj.length > 0
+  }
 
-			return num1 + num2
-		}
+  // (list? expr)
+  private isList(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-		let sum: number = 0
-		for (let i: number = 1; i < expr.length; ++i) {
-			const num = this.inter.evalExpr(expr[i], env)
-			if (typeof num !== 'number')
-				throw `Error: '+' requires a number. Given: ${num}`
-			sum += num
-		}
+    return Array.isArray(obj)
+  }
 
-		return sum
-	}
+  // (+ num1 num2 ...)
+  private add(expr: any[], env: any[]): number {
+    if (expr.length === 1) return 0
 
-	// (- num1 num2)
-	private subtract(expr: any[], env: any[]): number {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+    if (expr.length === 2) {
+      const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
 
-		return num1 - num2
-	}
+      return num
+    }
 
-	// (* num1 num2 ...)
-	private multiply(expr: any[], env: any[]): number {
-		if (expr.length === 1)
-			return 1
+    if (expr.length === 3) {
+      const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		if (expr.length === 2) {
-			const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+      return num1 + num2
+    }
 
-			return num
-		}
+    let sum: number = 0
+    for (let i: number = 1; i < expr.length; ++i) {
+      const num = this.inter.evalExpr(expr[i], env)
+      if (typeof num !== 'number') throw `Error: '+' requires a number. Given: ${num}`
+      sum += num
+    }
 
-		if (expr.length === 3) {
-			const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+    return sum
+  }
 
-			return num1 * num2
-		}
+  // (- num1 num2)
+  private subtract(expr: any[], env: any[]): number {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		let res: number = 1
-		for (let i: number = 1; i < expr.length; ++i) {
-			const num = this.inter.evalExpr(expr[i], env)
+    return num1 - num2
+  }
 
-			if (typeof num !== 'number')
-				throw `Error: '*' requires a number. Given: ${num}`
+  // (* num1 num2 ...)
+  private multiply(expr: any[], env: any[]): number {
+    if (expr.length === 1) return 1
 
-			res *= num
-		}
+    if (expr.length === 2) {
+      const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
 
-		return res
-	}
+      return num
+    }
 
-	// (/ num1 num2)
-	private divide(expr: any[], env: any[]): number {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+    if (expr.length === 3) {
+      const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		if (num2 === 0)
-			throw 'Error: \'/\' division by zero.'
+      return num1 * num2
+    }
 
-		return num1 / num2
-	}
+    let res: number = 1
+    for (let i: number = 1; i < expr.length; ++i) {
+      const num = this.inter.evalExpr(expr[i], env)
 
-	// (modulo num1 num2)
-	private modulo(expr: any[], env: any[]): number {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+      if (typeof num !== 'number') throw `Error: '*' requires a number. Given: ${num}`
 
-		return num1 % num2
-	}
+      res *= num
+    }
 
-	// (zero? num)
-	private isZero(expr: any[], env: any[]): boolean {
-		const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+    return res
+  }
 
-		return num === 0
-	}
+  // (/ num1 num2)
+  private divide(expr: any[], env: any[]): number {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-	// (= num1 num2)
-	private numEqual(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+    if (num2 === 0) throw "Error: '/' division by zero."
 
-		return num1 === num2
-	}
+    return num1 / num2
+  }
 
-	// (> num1 num2)
-	private numGreater(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+  // (modulo num1 num2)
+  private modulo(expr: any[], env: any[]): number {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return num1 > num2
-	}
+    return num1 % num2
+  }
 
-	// (< num1 num2)
-	private numLower(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+  // (zero? num)
+  private isZero(expr: any[], env: any[]): boolean {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
 
-		return num1 < num2
-	}
+    return num === 0
+  }
 
-	// (!= num1 num2)
-	private numNotEqual(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+  // (= num1 num2)
+  private numEqual(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return num1 !== num2
-	}
+    return num1 === num2
+  }
 
-	// (>= num1 num2)
-	private numGreaterOrEqual(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+  // (> num1 num2)
+  private numGreater(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return num1 >= num2
-	}
+    return num1 > num2
+  }
 
-	// (<= num1 num2)
-	private numLowerOrEqual(expr: any[], env: any[]): boolean {
-		const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+  // (< num1 num2)
+  private numLower(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return num1 <= num2
-	}
+    return num1 < num2
+  }
 
-	// (eq? expr1 expr2)
-	private isEq(expr: any[], env: any[]): boolean {
-		const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+  // (!= num1 num2)
+  private numNotEqual(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return obj1 === obj2 ||
-			(Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0)
-	}
+    return num1 !== num2
+  }
 
-	// (equal? expr1 expr2)
-	private isEqual(expr: any[], env: any[]): boolean {
-		const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+  // (>= num1 num2)
+  private numGreaterOrEqual(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return Array.isArray(obj1) || Array.isArray(obj2)
-			? Printer.stringify(obj1) === Printer.stringify(obj2)
-			: obj1 === obj2
-	}
+    return num1 >= num2
+  }
 
-	// (not expr)
-	private not(expr: any[], env: any[]): boolean {
-		const [obj]: [any] = <[any]>this.inter.evalArgs(['any'], expr, env)
+  // (<= num1 num2)
+  private numLowerOrEqual(expr: any[], env: any[]): boolean {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
 
-		return !this.inter.isTrue(obj)
-	}
+    return num1 <= num2
+  }
+
+  // (eq? expr1 expr2)
+  private isEq(expr: any[], env: any[]): boolean {
+    const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+
+    return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0)
+  }
+
+  // (equal? expr1 expr2)
+  private isEqual(expr: any[], env: any[]): boolean {
+    const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+
+    return Array.isArray(obj1) || Array.isArray(obj2)
+      ? Printer.stringify(obj1) === Printer.stringify(obj2)
+      : obj1 === obj2
+  }
+
+  // (not expr)
+  private not(expr: any[], env: any[]): boolean {
+    const [obj]: [any] = <[any]>this.inter.evalArgs(['any'], expr, env)
+
+    return !this.inter.isTrue(obj)
+  }
 }

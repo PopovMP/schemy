@@ -5,9 +5,10 @@
     "strict": true,
     "removeComments": true,
     "sourceMap": true,
-    "outFile": "./assets/js/schemy.js"
+    "rootDir": "./src",
+    "types": ["node"],
+    "outFile": "./assets/js/schemy.js",
+    "ignoreDeprecations": "6.0"
   },
-  "include": [
-    "./src/**/*"
-  ]
+  "include": ["./src/**/*"]
 }

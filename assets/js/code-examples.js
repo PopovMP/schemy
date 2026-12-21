@@ -1,9 +1,9 @@
-"use strict";
+'use strict'
 
 const examplesList = [
-    {
-        name: "Find the maximum of a list",
-        code: `;; Find the maximum of a list recursively
+  {
+    name: 'Find the maximum of a list',
+    code: `;; Find the maximum of a list recursively
 
 (define (list-max lst)
     (letrec
@@ -19,11 +19,11 @@ const examplesList = [
 
 (display (list-max (list 2 5 8 1)))
 `
-    },
+  },
 
-    {
-        name: "Eliminate consecutive duplicates",
-        code: `;; Eliminate consecutive duplicates
+  {
+    name: 'Eliminate consecutive duplicates',
+    code: `;; Eliminate consecutive duplicates
 
 (define (eliminate-duplicates lst)
     (letrec
@@ -40,11 +40,11 @@ const examplesList = [
 (define lst (list 1 1 2 3 4 5 5 6 7 8 8 8 9 9))
 (format #t "~S\\n" (eliminate-duplicates lst))
 `
-    },
+  },
 
-    {
-        name: "Quick Sort algorithm",
-        code: `;; Quick Sort
+  {
+    name: 'Quick Sort algorithm',
+    code: `;; Quick Sort
 
 (define (quick-sort arr)
     (if (pair? arr)
@@ -66,10 +66,10 @@ const examplesList = [
 
 (display (quick-sort (list 7 3 5 8 2 1 9 6 4 0)))
 `
-    },
-	{
-		name: "100 Doors",
-		code: `;; 100 Doors
+  },
+  {
+    name: '100 Doors',
+    code: `;; 100 Doors
 ;; http://www.rosettacode.org/wiki/100_doors
 
 (define (toggle nth doors)
@@ -96,11 +96,11 @@ const examplesList = [
 (define lst (make-list 100 0))
 (format #t "~S\\n" (run lst))
 `
-	},
+  },
 
-    {
-        name: "Fizz Buzz",
-        code: `;; Fizz Buzz
+  {
+    name: 'Fizz Buzz',
+    code: `;; Fizz Buzz
 ;; http://www.rosettacode.org/wiki/FizzBuzz
 
 ; Solution
@@ -131,11 +131,11 @@ const examplesList = [
 
 (loop  1 120)
 `
-    },
+  },
 
-	{
-		name: "Hanoi tower",
-		code: `;; Hanoi tower
+  {
+    name: 'Hanoi tower',
+    code: `;; Hanoi tower
 
 (define (solve n a c b)
     (when (> n 0)
@@ -148,11 +148,11 @@ const examplesList = [
 
 (solve 4 "A" "C" "B")
 `
-	},
+  },
 
-    {
-        name: "Mutual recursive odd or even",
-        code: `;; Mutual recursive odd or even
+  {
+    name: 'Mutual recursive odd or even',
+    code: `;; Mutual recursive odd or even
 
 (define (odds-evens n)
     (letrec
@@ -177,11 +177,11 @@ const examplesList = [
 (format #t "Odds : ~A\\n" (car  res))
 (format #t "Evens: ~A\\n" (cadr res))
 `
-    },
+  },
 
-	{
-		name: "Diamond Kata",
-		code: `;; Diamond Kata
+  {
+    name: 'Diamond Kata',
+    code: `;; Diamond Kata
 ; ___A___
 ; __B_B__
 ; _C___C_
@@ -240,11 +240,11 @@ const examplesList = [
         (make-half-diamond
             (list "A" "B" "C" "D"))))
 `
-	},
+  },
 
-    {
-        name: "Y Combinator - Factorial",
-        code: `;; Y Combinator - Factorial
+  {
+    name: 'Y Combinator - Factorial',
+    code: `;; Y Combinator - Factorial
 
 (((λ (f)
      (λ (n)
@@ -254,11 +254,12 @@ const examplesList = [
         (if (= n 0)
             1
             (* n ((f f) (- n 1))) )))) 5)
-`   },
+`
+  },
 
-    {
-        name: "Y Combinator - Fibonacci",
-        code: `;; Y Combinator - Fibonacci
+  {
+    name: 'Y Combinator - Fibonacci',
+    code: `;; Y Combinator - Fibonacci
 
 (define (fibo n)
     (((((λ (f)
@@ -288,11 +289,11 @@ const examplesList = [
                     (((f f) n) (+ i 1))))))))
   10) 1)
 `
-    },
+  },
 
-    {
-        name: "Schemy interprets Schemy",
-        code: `;; Schemy source code in a string
+  {
+    name: 'Schemy interprets Schemy',
+    code: `;; Schemy source code in a string
 
 (define src "
     (define lst '(6 7))
@@ -304,11 +305,11 @@ const examplesList = [
 
 (display res)
 `
-    },
+  },
 
-    {
-        name: "Lambda Calculus",
-        code: `;; Lambda Calculus
+  {
+    name: 'Lambda Calculus',
+    code: `;; Lambda Calculus
 
 ;; Boolean logic
 
@@ -401,11 +402,11 @@ const examplesList = [
 
 (format #t "Fibonacci 9 = ~S\\n" (int (fib nine)))
 `
-    },
+  },
 
-	{
-		name: "The Lisp defined in McCarthy's 1960 paper",
-		code: `;; The Lisp defined in McCarthy's 1960 paper, translated into Scheme.
+  {
+    name: "The Lisp defined in McCarthy's 1960 paper",
+    code: `;; The Lisp defined in McCarthy's 1960 paper, translated into Scheme.
 ;; Assumes forms: define, cond, quote
 ;; Assumes procs: atom?, number?, boolean?, eq?, cons, car, cdr
 
@@ -524,10 +525,9 @@ const examplesList = [
                     acc))])))
    10 nil)
  '())`
-	},
+  }
+]
 
-];
-
-if (typeof module === "object") {
-    module.exports.codeExamples = examplesList;
+if (typeof module === 'object') {
+  module.exports.codeExamples = examplesList
 }
