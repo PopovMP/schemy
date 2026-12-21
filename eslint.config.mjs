@@ -57,9 +57,18 @@ export default tseslint.config(
       globals: {
         ...globals.browser,
         ...globals.node,
-        CodeMirror: 'readonly',
         Schemy: 'readonly',
+        SchemyEditor: 'readonly',
         examplesList: 'readonly'
+      }
+    }
+  },
+  {
+    files: ['assets/js/editor.mjs'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        ...globals.browser
       }
     }
   },

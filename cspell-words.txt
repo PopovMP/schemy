@@ -12,7 +12,9 @@ easl
 evlis
 fibo
 kata
+keymap
 letrec
+lezer
 miroslav
 mult
 popov

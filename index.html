@@ -4,8 +4,6 @@
     <meta charset="UTF-8" />
     <title>Schemy of Scheme</title>
     <link rel="stylesheet" href="assets/css/style.css" />
-    <link rel="stylesheet" href="assets/codemirror/codemirror.css" />
-    <link rel="stylesheet" href="assets/codemirror/schemy-color.css" />
     <link rel="icon" type="image/png" href="favicon.ico" />
   </head>
   <body>
@@ -13,8 +11,8 @@
       <div class="main-bar">
         <h1>(define Schemy (cdr Scheme))</h1>
         <form>
-          <label for="code-area" style="display: none">Try Schemy</label>
-          <textarea id="code-area" name="code"></textarea><br />
+          <div id="code-area"></div>
+          <br />
           <button id="run-button">Run</button>
         </form>
 
@@ -40,11 +38,8 @@
 
     <script src="assets/js/schemy.js"></script>
     <script src="assets/js/code-examples.js"></script>
+    <script src="assets/codemirror/editor.js"></script>
     <script src="assets/js/index.js"></script>
-
-    <script src="assets/codemirror/codemirror.js"></script>
-    <script src="assets/codemirror/schemy-mode.js"></script>
-    <script src="assets/codemirror/matchbrackets.js"></script>
 
     <script>
       initialize()

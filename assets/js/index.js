@@ -3,16 +3,6 @@
 const app = {}
 
 function initialize() {
-  const codeMirrorOptions = {
-    lineNumbers: true,
-    matchBrackets: true,
-    mode: 'schemy-mode',
-    theme: 'schemy',
-    indentUnit: 4,
-    indentWithTabs: false,
-    tabSize: 4
-  }
-
   const view = {
     codeAreaElem: document.getElementById('code-area'),
     buttonRun: document.getElementById('run-button'),
@@ -21,7 +11,7 @@ function initialize() {
     runningTime: document.getElementById('running-time')
   }
 
-  app.editor = CodeMirror.fromTextArea(view.codeAreaElem, codeMirrorOptions)
+  app.editor = SchemyEditor.createEditor(view.codeAreaElem)
   app.evalOptions = { printer: interpreter_print }
   app.view = view
   app.schemy = new Schemy()
@@ -55,13 +45,23 @@ function setExamples() {
 function setDefaultCode() {
   try {
     const code = JSON.parse(localStorage.getItem('schemeCode'))
-    app.editor.getDoc().setValue(code || examplesList[0].code)
+    setEditorCode(code || examplesList[0].code)
   } catch {
     localStorage.removeItem('schemeCode')
-    app.editor.getDoc().setValue(examplesList[0].code)
+    setEditorCode(examplesList[0].code)
   }
 
   clearOutput()
+}
+
+function getEditorCode() {
+  return app.editor.state.doc.toString()
+}
+
+function setEditorCode(code) {
+  app.editor.dispatch({
+    changes: { from: 0, to: app.editor.state.doc.length, insert: code }
+  })
 }
 
 function runCode(codeText) {
@@ -91,7 +91,7 @@ function exampleLink_click(event) {
   const exampleName = event.target.innerHTML
   for (let i = 0; i < examplesList.length; i++) {
     if (examplesList[i].name === exampleName) {
-      app.editor.getDoc().setValue(examplesList[i].code)
+      setEditorCode(examplesList[i].code)
       clearOutput()
       return
     }
@@ -100,7 +100,7 @@ function exampleLink_click(event) {
 
 function buttonRun_click(event) {
   event.preventDefault()
-  const code = app.editor.getDoc().getValue()
+  const code = getEditorCode()
   runCode(code)
 }
 
@@ -116,7 +116,7 @@ function document_keydown(event) {
   } else if ((event.ctrlKey && event.keyCode === 82) || event.keyCode === 116) {
     // "Ctrl" + "R" or F5 - run
     event.preventDefault()
-    const code = app.editor.getDoc().getValue()
+    const code = getEditorCode()
     runCode(code)
   } else if (event.ctrlKey && event.keyCode === 75) {
     // "Ctrl" + "K" - clear console
@@ -126,20 +126,11 @@ function document_keydown(event) {
 }
 
 function insertTextInEditor(str) {
-  const selection = app.editor.getSelection()
-
-  if (selection.length > 0) {
-    app.editor.replaceSelection(str)
-  } else {
-    const doc = app.editor.getDoc()
-    const cursor = doc.getCursor()
-    const pos = { line: cursor.line, ch: cursor.ch }
-
-    doc.replaceRange(str, pos)
-  }
+  app.editor.dispatch(app.editor.state.replaceSelection(str))
+  app.editor.focus()
 }
 
 function window_beforeUnload() {
-  const code = app.editor.getDoc().getValue()
+  const code = getEditorCode()
   localStorage.setItem('schemeCode', JSON.stringify(code))
 }

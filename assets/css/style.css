@@ -19,8 +19,10 @@
   display: inline-block;
 }
 
-.CodeMirror {
-  height: 500px !important;
+.cm-editor {
+  height: 500px;
+  border: 1px solid black;
+  font-size: 16px;
 }
 
 #code-area {
@@ -45,11 +47,6 @@ pre {
 
 code {
   background-color: #e8e8e8;
-}
-
-.CodeMirror {
-  border: 1px solid black;
-  font-size: 16px;
 }
 
 #run-button {
