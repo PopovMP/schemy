@@ -47,7 +47,7 @@ function evalUnless(inter: Interpreter, expr: Expr[], env: Env): any {
 
   if (inter.isTrue(inter.evalExpr(expr[1], env))) return undefined
 
-  return inter.evalInScope('unless', env, () => inter.evalTailList(expr.slice(2), env))
+  return inter.evalInScope('unless', env, (scopeEnv: Env) => inter.evalTailList(expr.slice(2), scopeEnv))
 }
 
 // (when test-expr expr+)
@@ -58,7 +58,7 @@ function evalWhen(inter: Interpreter, expr: Expr[], env: Env): any {
 
   if (!inter.isTrue(inter.evalExpr(expr[1], env))) return undefined
 
-  return inter.evalInScope('when', env, () => inter.evalTailList(expr.slice(2), env))
+  return inter.evalInScope('when', env, (scopeEnv: Env) => inter.evalTailList(expr.slice(2), scopeEnv))
 }
 
 // (cond
@@ -69,22 +69,22 @@ function evalWhen(inter: Interpreter, expr: Expr[], env: Env): any {
 function evalCond(inter: Interpreter, expr: Expr[], env: Env): any {
   const clauses: Expr[] = expr.slice(1)
 
-  return inter.evalInScope('cond', env, () => {
+  return inter.evalInScope('cond', env, (scopeEnv: Env) => {
     for (const clause of clauses) {
       if (!Array.isArray(clause) || clause.length === 0)
         throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`
 
-      const test: any = isSymbolNamed(clause[0], 'else') ? true : inter.evalExpr(clause[0], env)
+      const test: any = isSymbolNamed(clause[0], 'else') ? true : inter.evalExpr(clause[0], scopeEnv)
 
       if (!inter.isTrue(test)) continue
 
       if (isSymbolNamed(clause[1], '=>')) {
         if (clause.length !== 3) throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`
 
-        return new TailCall([clause[2], inter.literalExpr(test)], env)
+        return new TailCall([clause[2], inter.literalExpr(test)], scopeEnv)
       }
 
-      return clause.length === 2 ? new TailCall(clause[1], env) : inter.evalTailList(clause.slice(1), env)
+      return clause.length === 2 ? new TailCall(clause[1], scopeEnv) : inter.evalTailList(clause.slice(1), scopeEnv)
     }
 
     return undefined
@@ -100,7 +100,7 @@ function evalCase(inter: Interpreter, expr: Expr[], env: Env): any {
   const key: any = inter.evalExpr(expr[1], env)
   const clauses: Expr[] = expr.slice(2)
 
-  return inter.evalInScope('case', env, () => {
+  return inter.evalInScope('case', env, (scopeEnv: Env) => {
     for (const clause of clauses) {
       if (!Array.isArray(clause) || clause.length === 0)
         throw `Error: Improper 'case' clause. Given: ${Printer.write(clause)}`
@@ -119,10 +119,10 @@ function evalCase(inter: Interpreter, expr: Expr[], env: Env): any {
       if (isSymbolNamed(clause[1], '=>')) {
         if (clause.length !== 3) throw `Error: 'case' requires a clause with one or more expressions.`
 
-        return new TailCall([clause[2], inter.literalExpr(key)], env)
+        return new TailCall([clause[2], inter.literalExpr(key)], scopeEnv)
       }
 
-      return clause.length === 2 ? new TailCall(clause[1], env) : inter.evalTailList(clause.slice(1), env)
+      return clause.length === 2 ? new TailCall(clause[1], scopeEnv) : inter.evalTailList(clause.slice(1), scopeEnv)
     }
 
     return undefined

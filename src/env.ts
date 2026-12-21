@@ -1,36 +1,40 @@
-// Scope frames are separated by a sentinel cell so `define` stops its duplicate
-// check at the frame boundary while `lookup` still searches the whole chain.
-const SCOPE_TAG: unique symbol = Symbol('scope')
+// Environments are linked scope frames. Each frame owns its bindings, so
+// leaving a scope needs no mutation: the frame simply becomes unreachable.
+// Cells are shared tuples, which lets `set!` update a binding seen by closures.
+type Cell = [key: SchemeSymbol, value: SchemeValue]
 
-type ScopeKey = SchemeSymbol | typeof SCOPE_TAG
-type Cell = [key: ScopeKey, value: SchemeValue]
-type Env = Cell[]
+interface Env {
+  readonly parent: Env | null
+  readonly scope: string
+  readonly cells: Cell[]
+}
 
-// Operations on environment chains. `Env` is also the type of the chain itself.
 const Env = {
-  SCOPE_TAG: SCOPE_TAG as typeof SCOPE_TAG,
+  root(): Env {
+    return { parent: null, scope: 'top-level', cells: [] }
+  },
+
+  extend(scope: string, parent: Env): Env {
+    return { parent, scope, cells: [] }
+  },
 
   add(symbol: SchemeSymbol, value: SchemeValue, env: Env): void {
     if (value === undefined) throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`
 
-    for (let i: number = env.length - 1; i > -1; --i) {
-      const cellKey: ScopeKey = env[i][0]
+    for (const cell of env.cells) if (cell[0] === symbol) throw `Error: Identifier already defined: ${symbol.name}`
 
-      if (cellKey === SCOPE_TAG) break
-
-      if (cellKey === symbol) throw `Error: Identifier already defined: ${symbol.name}`
-    }
-
-    env.push([symbol, value])
+    env.cells.push([symbol, value])
   },
 
   set(symbol: SchemeSymbol, value: SchemeValue, env: Env): void {
     if (value === undefined) throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`
 
-    for (let i: number = env.length - 1; i > -1; --i) {
-      if (env[i][0] === symbol) {
-        env[i][1] = value
-        return
+    for (let frame: Env | null = env; frame !== null; frame = frame.parent) {
+      for (let i: number = frame.cells.length - 1; i > -1; --i) {
+        if (frame.cells[i][0] === symbol) {
+          frame.cells[i][1] = value
+          return
+        }
       }
     }
 
@@ -38,13 +42,15 @@ const Env = {
   },
 
   lookup(symbol: SchemeSymbol, env: Env, libs: ILib[]): SchemeValue {
-    for (let i: number = env.length - 1; i > -1; --i) {
-      if (symbol === env[i][0]) {
-        const val: SchemeValue = env[i][1]
+    for (let frame: Env | null = env; frame !== null; frame = frame.parent) {
+      for (let i: number = frame.cells.length - 1; i > -1; --i) {
+        if (symbol === frame.cells[i][0]) {
+          const val: SchemeValue = frame.cells[i][1]
 
-        if (val === null) throw `Error: Unspecified value of identifier: ${symbol.name}`
+          if (val === null) throw `Error: Unspecified value of identifier: ${symbol.name}`
 
-        return val
+          return val
+        }
       }
     }
 
@@ -54,18 +60,9 @@ const Env = {
   },
 
   hasLocal(symbol: SchemeSymbol, env: Env): boolean {
-    for (let i: number = env.length - 1; i > -1; --i) if (symbol === env[i][0]) return true
+    for (let frame: Env | null = env; frame !== null; frame = frame.parent)
+      for (let i: number = frame.cells.length - 1; i > -1; --i) if (symbol === frame.cells[i][0]) return true
 
     return false
-  },
-
-  // Pops cells up to and including the given scope tag.
-  clear(tag: ScopeKey, env: Env): void {
-    while (env.length > 0) {
-      const cell: Cell = env.pop() as Cell
-      if (cell[0] === tag) return
-    }
-
-    throw 'Error: Scope frame not found while clearing the environment.'
   }
 }

@@ -322,6 +322,28 @@ describe('vector lib', function () {
         "Error: 'vector-map' requires at least 2 arguments. Given: 1 argument"
       )
     })
+
+    it('returns closures that keep their captured scope', function () {
+      assert.deepStrictEqual(
+        schemy.evaluate(`
+          (define fs (vector-map (lambda (x) (lambda () x)) '#(1 2 3)))
+          (list ((vector-ref fs 0)) ((vector-ref fs 1)) ((vector-ref fs 2)))
+        `),
+        [1, 2, 3]
+      )
+    })
+
+    it('evaluates the procedure expression once', function () {
+      assert.deepStrictEqual(
+        schemy.evaluate(`
+          (define calls 0)
+          (define make-proc (lambda () (begin (set! calls (+ calls 1)) (lambda (x) (* x 2)))))
+          (define mapped (vector-map (make-proc) '#(1 2 3)))
+          (list calls (vector-ref mapped 0) (vector-ref mapped 2))
+        `),
+        [1, 2, 6]
+      )
+    })
   })
 
   describe('(vector-for-each proc vector1 vector2 ...)', function () {

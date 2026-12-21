@@ -1,37 +1,41 @@
 "use strict";
-const SCOPE_TAG = Symbol('scope');
 const Env = {
-    SCOPE_TAG: SCOPE_TAG,
+    root() {
+        return { parent: null, scope: 'top-level', cells: [] };
+    },
+    extend(scope, parent) {
+        return { parent, scope, cells: [] };
+    },
     add(symbol, value, env) {
         if (value === undefined)
             throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`;
-        for (let i = env.length - 1; i > -1; --i) {
-            const cellKey = env[i][0];
-            if (cellKey === SCOPE_TAG)
-                break;
-            if (cellKey === symbol)
+        for (const cell of env.cells)
+            if (cell[0] === symbol)
                 throw `Error: Identifier already defined: ${symbol.name}`;
-        }
-        env.push([symbol, value]);
+        env.cells.push([symbol, value]);
     },
     set(symbol, value, env) {
         if (value === undefined)
             throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`;
-        for (let i = env.length - 1; i > -1; --i) {
-            if (env[i][0] === symbol) {
-                env[i][1] = value;
-                return;
+        for (let frame = env; frame !== null; frame = frame.parent) {
+            for (let i = frame.cells.length - 1; i > -1; --i) {
+                if (frame.cells[i][0] === symbol) {
+                    frame.cells[i][1] = value;
+                    return;
+                }
             }
         }
         throw `Error: Identifier is not defined: ${symbol.name}`;
     },
     lookup(symbol, env, libs) {
-        for (let i = env.length - 1; i > -1; --i) {
-            if (symbol === env[i][0]) {
-                const val = env[i][1];
-                if (val === null)
-                    throw `Error: Unspecified value of identifier: ${symbol.name}`;
-                return val;
+        for (let frame = env; frame !== null; frame = frame.parent) {
+            for (let i = frame.cells.length - 1; i > -1; --i) {
+                if (symbol === frame.cells[i][0]) {
+                    const val = frame.cells[i][1];
+                    if (val === null)
+                        throw `Error: Unspecified value of identifier: ${symbol.name}`;
+                    return val;
+                }
             }
         }
         for (const lib of libs)
@@ -40,18 +44,11 @@ const Env = {
         throw `Error: Unbound identifier: ${symbol.name}`;
     },
     hasLocal(symbol, env) {
-        for (let i = env.length - 1; i > -1; --i)
-            if (symbol === env[i][0])
-                return true;
+        for (let frame = env; frame !== null; frame = frame.parent)
+            for (let i = frame.cells.length - 1; i > -1; --i)
+                if (symbol === frame.cells[i][0])
+                    return true;
         return false;
-    },
-    clear(tag, env) {
-        while (env.length > 0) {
-            const cell = env.pop();
-            if (cell[0] === tag)
-                return;
-        }
-        throw 'Error: Scope frame not found while clearing the environment.';
     }
 };
 function formatArgumentCount(count) {
@@ -71,11 +68,9 @@ function arityError(form, message, count) {
 class TailCall {
     expr;
     env;
-    frames;
-    constructor(expr, env, frames = []) {
+    constructor(expr, env) {
         this.expr = expr;
         this.env = env;
-        this.frames = frames;
     }
 }
 class Interpreter {
@@ -131,7 +126,7 @@ class Interpreter {
             LibManager.manageImports(codeTree, (resolvedCodeTree) => {
                 let result;
                 try {
-                    result = this.evalExprList(resolvedCodeTree, []);
+                    result = this.evalExprList(resolvedCodeTree, Env.root());
                 }
                 catch (e) {
                     callback(String(e));
@@ -143,7 +138,7 @@ class Interpreter {
         }
         if (LibManager.hasImport(codeTree))
             throw "Error: 'import' requires a callback.";
-        return this.evalExprList(codeTree, []);
+        return this.evalExprList(codeTree, Env.root());
     }
     evalExprList(exprLst, env) {
         let res;
@@ -165,7 +160,6 @@ class Interpreter {
         return res;
     }
     evalExpr(expr, env) {
-        const frames = [];
         let currentExpr = expr;
         let currentEnv = env;
         let result;
@@ -173,17 +167,8 @@ class Interpreter {
             result = this.evalExprOnce(currentExpr, currentEnv);
             if (!(result instanceof TailCall))
                 break;
-            for (const frame of result.frames)
-                frames.push(frame);
             currentExpr = result.expr;
             currentEnv = result.env;
-        }
-        for (let i = frames.length - 1; i >= 0; --i) {
-            const frame = frames[i];
-            if (isClosure(result))
-                frame.env.splice(frame.scopeStart, 1);
-            else
-                Env.clear(Env.SCOPE_TAG, frame.env);
         }
         return result;
     }
@@ -270,6 +255,11 @@ class Interpreter {
     literalExpr(value) {
         return new LiteralExpr(value);
     }
+    evalProcExpr(procExpr, env) {
+        if (isSymbol(procExpr) && this.builtinHash[procExpr.name])
+            return procExpr;
+        return this.literalExpr(this.evalExpr(procExpr, env));
+    }
     isProcedure(value) {
         return isClosure(value) || isBuiltinProc(value);
     }
@@ -299,14 +289,10 @@ class Interpreter {
             args[i - 1] = this.evalExpr(expr[i], env);
         const params = value.params;
         const body = value.body;
-        const scopeCells = [
-            [Env.SCOPE_TAG, procId],
-            [SchemeSymbol.intern('#args'), args],
-            [SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId)]
-        ];
-        const closureEnv = value.env.concat(scopeCells);
-        const scopeStart = closureEnv.length - scopeCells.length;
         this.validateParams(params, procId);
+        const closureEnv = Env.extend(procId, value.env);
+        Env.add(SchemeSymbol.intern('#args'), args, closureEnv);
+        Env.add(SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId), closureEnv);
         const argsCount = args.length;
         if (Array.isArray(params)) {
             const paramsCount = params.length;
@@ -331,7 +317,7 @@ class Interpreter {
         }
         for (let i = 0; i < body.length - 1; ++i)
             this.evalExpr(body[i], closureEnv);
-        return new TailCall(body[body.length - 1], closureEnv, [{ env: closureEnv, scopeStart }]);
+        return new TailCall(body[body.length - 1], closureEnv);
     }
     validateParams(params, procId) {
         if (isSymbol(params))
@@ -359,17 +345,7 @@ class Interpreter {
         }
     }
     evalInScope(scope, env, body) {
-        env.push([Env.SCOPE_TAG, scope]);
-        const scopeStart = env.length - 1;
-        const res = body();
-        const frame = { env, scopeStart };
-        if (res instanceof TailCall)
-            return new TailCall(res.expr, res.env, [frame, ...res.frames]);
-        if (isClosure(res))
-            env.splice(scopeStart, 1);
-        else
-            Env.clear(Env.SCOPE_TAG, env);
-        return res;
+        return body(Env.extend(scope, env));
     }
     assertArity(expr, argsCount, optionalCount) {
         const formName = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
@@ -1371,14 +1347,14 @@ function evalLet(inter, expr, env) {
     if (!Array.isArray(expr[1]))
         throw `Error: Improper '${proc}' bindings. Given: ${Printer.write(expr[1])}`;
     const bindings = expr[1];
-    return inter.evalInScope(proc, env, () => {
+    return inter.evalInScope(proc, env, (scopeEnv) => {
         if (proc === 'let-values')
-            bindLetValues(inter, bindings, env, 'let-values');
+            bindLetValues(inter, bindings, scopeEnv, 'let-values');
         else if (proc === 'let*-values')
-            bindLetStarValues(inter, bindings, env, 'let*-values');
+            bindLetStarValues(inter, bindings, scopeEnv, 'let*-values');
         else
-            bindLetVariables(inter, proc, bindings, env);
-        return inter.evalTailList(expr.slice(2), env);
+            bindLetVariables(inter, proc, bindings, scopeEnv);
+        return inter.evalTailList(expr.slice(2), scopeEnv);
     });
 }
 function formName(expr) {
@@ -1398,28 +1374,28 @@ function evalDo(inter, expr, env) {
     });
     const testClause = expr[2];
     const body = expr.slice(3);
-    return inter.evalInScope('do', env, () => {
-        const inits = bindings.map((binding) => inter.evalExpr(binding[1], env));
+    return inter.evalInScope('do', env, (scopeEnv) => {
+        const inits = bindings.map((binding) => inter.evalExpr(binding[1], scopeEnv));
         for (let i = 0; i < bindings.length; ++i)
-            Env.add(bindings[i][0], inits[i], env);
-        while (!inter.isTrue(inter.evalExpr(testClause[0], env))) {
+            Env.add(bindings[i][0], inits[i], scopeEnv);
+        while (!inter.isTrue(inter.evalExpr(testClause[0], scopeEnv))) {
             if (body.length > 0)
-                inter.evalExprList(body, env);
+                inter.evalExprList(body, scopeEnv);
             const stepValues = [];
             for (const binding of bindings) {
                 if (binding.length === 3)
-                    stepValues.push(inter.evalExpr(binding[2], env));
+                    stepValues.push(inter.evalExpr(binding[2], scopeEnv));
             }
             let stepIndex = 0;
             for (const binding of bindings) {
                 if (binding.length === 3)
-                    Env.set(binding[0], stepValues[stepIndex++], env);
+                    Env.set(binding[0], stepValues[stepIndex++], scopeEnv);
             }
         }
         const resultExprs = testClause.slice(1);
         if (resultExprs.length === 0)
             return undefined;
-        return inter.evalTailList(resultExprs, env);
+        return inter.evalTailList(resultExprs, scopeEnv);
     });
 }
 function evalAnd(inter, expr, env) {
@@ -1456,7 +1432,7 @@ function evalUnless(inter, expr, env) {
         throw "Error: Empty 'unless' body";
     if (inter.isTrue(inter.evalExpr(expr[1], env)))
         return undefined;
-    return inter.evalInScope('unless', env, () => inter.evalTailList(expr.slice(2), env));
+    return inter.evalInScope('unless', env, (scopeEnv) => inter.evalTailList(expr.slice(2), scopeEnv));
 }
 function evalWhen(inter, expr, env) {
     if (expr.length === 1)
@@ -1465,23 +1441,23 @@ function evalWhen(inter, expr, env) {
         throw "Error: Empty 'when' body";
     if (!inter.isTrue(inter.evalExpr(expr[1], env)))
         return undefined;
-    return inter.evalInScope('when', env, () => inter.evalTailList(expr.slice(2), env));
+    return inter.evalInScope('when', env, (scopeEnv) => inter.evalTailList(expr.slice(2), scopeEnv));
 }
 function evalCond(inter, expr, env) {
     const clauses = expr.slice(1);
-    return inter.evalInScope('cond', env, () => {
+    return inter.evalInScope('cond', env, (scopeEnv) => {
         for (const clause of clauses) {
             if (!Array.isArray(clause) || clause.length === 0)
                 throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`;
-            const test = isSymbolNamed(clause[0], 'else') ? true : inter.evalExpr(clause[0], env);
+            const test = isSymbolNamed(clause[0], 'else') ? true : inter.evalExpr(clause[0], scopeEnv);
             if (!inter.isTrue(test))
                 continue;
             if (isSymbolNamed(clause[1], '=>')) {
                 if (clause.length !== 3)
                     throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`;
-                return new TailCall([clause[2], inter.literalExpr(test)], env);
+                return new TailCall([clause[2], inter.literalExpr(test)], scopeEnv);
             }
-            return clause.length === 2 ? new TailCall(clause[1], env) : inter.evalTailList(clause.slice(1), env);
+            return clause.length === 2 ? new TailCall(clause[1], scopeEnv) : inter.evalTailList(clause.slice(1), scopeEnv);
         }
         return undefined;
     });
@@ -1489,7 +1465,7 @@ function evalCond(inter, expr, env) {
 function evalCase(inter, expr, env) {
     const key = inter.evalExpr(expr[1], env);
     const clauses = expr.slice(2);
-    return inter.evalInScope('case', env, () => {
+    return inter.evalInScope('case', env, (scopeEnv) => {
         for (const clause of clauses) {
             if (!Array.isArray(clause) || clause.length === 0)
                 throw `Error: Improper 'case' clause. Given: ${Printer.write(clause)}`;
@@ -1505,9 +1481,9 @@ function evalCase(inter, expr, env) {
             if (isSymbolNamed(clause[1], '=>')) {
                 if (clause.length !== 3)
                     throw `Error: 'case' requires a clause with one or more expressions.`;
-                return new TailCall([clause[2], inter.literalExpr(key)], env);
+                return new TailCall([clause[2], inter.literalExpr(key)], scopeEnv);
             }
-            return clause.length === 2 ? new TailCall(clause[1], env) : inter.evalTailList(clause.slice(1), env);
+            return clause.length === 2 ? new TailCall(clause[1], scopeEnv) : inter.evalTailList(clause.slice(1), scopeEnv);
         }
         return undefined;
     });
@@ -1515,7 +1491,7 @@ function evalCase(inter, expr, env) {
 function evalBegin(inter, expr, env) {
     if (expr.length === 1)
         throw 'Error: Empty begin';
-    return inter.evalInScope('begin', env, () => inter.evalTailList(expr.slice(1), env));
+    return inter.evalInScope('begin', env, (scopeEnv) => inter.evalTailList(expr.slice(1), scopeEnv));
 }
 function evalApply(inter, expr, env) {
     if (expr.length < 3) {
@@ -1590,12 +1566,14 @@ function evalDebug(inter, _expr, env) {
     inter.isDebug = true;
     const maxLen = 500;
     const envDumpList = [];
-    for (let i = Math.min(env.length - 1, 20); i > -1; --i) {
-        const cell = env[i];
-        const keyText = cell[0] === Env.SCOPE_TAG ? 'scope' : cell[0].name;
-        const envText = Printer.write(cell[1]);
-        const textLine = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText;
-        envDumpList.push(`${keyText} = ${textLine}`);
+    for (let frame = env; frame !== null && envDumpList.length < 20; frame = frame.parent) {
+        for (let i = frame.cells.length - 1; i > -1 && envDumpList.length < 20; --i) {
+            const cell = frame.cells[i];
+            const keyText = cell[0].name;
+            const envText = Printer.write(cell[1]);
+            const textLine = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText;
+            envDumpList.push(`${keyText} = ${textLine}`);
+        }
     }
     inter.options.printer(`Environment:\n${envDumpList.join('\n')}\n`);
 }
@@ -1617,8 +1595,8 @@ function evalParse(inter, expr, env) {
 function evalEval(inter, expr, env) {
     const [obj] = inter.evalArgs(['any'], expr, env);
     if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0]))
-        return inter.evalTailList(obj, []);
-    return new TailCall(obj, []);
+        return inter.evalTailList(obj, Env.root());
+    return new TailCall(obj, Env.root());
 }
 function evalDefine(inter, expr, env) {
     if (expr.length < 2)
@@ -2152,7 +2130,13 @@ class ListLib extends BuiltinLib {
     }
     cons(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
-        return Array.isArray(obj2) ? (obj2.length === 0 ? [obj1] : [obj1, ...obj2]) : [obj1, obj2];
+        if (!Array.isArray(obj2))
+            return [obj1, obj2];
+        const result = new Array(obj2.length + 1);
+        result[0] = obj1;
+        for (let i = 0; i < obj2.length; ++i)
+            result[i + 1] = obj2[i];
+        return result;
     }
     car(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
@@ -2212,13 +2196,28 @@ class ListLib extends BuiltinLib {
         if (expr.length === 1)
             return [];
         const items = this.inter.mapExprList(expr.slice(1), env);
-        let result = items[0];
-        for (let i = 1; i < items.length; ++i) {
-            if (!Array.isArray(result))
-                throw `Error: 'append' requires list. Given: ${typeName(result)} ${Printer.display(result)}`;
-            const item = items[i];
-            result = result.length === 0 ? item : result.concat(item);
+        if (items.length === 1)
+            return items[0];
+        for (let i = 0; i < items.length - 1; ++i) {
+            if (!Array.isArray(items[i]))
+                throw `Error: 'append' requires list. Given: ${typeName(items[i])} ${Printer.display(items[i])}`;
         }
+        let prefixLength = 0;
+        for (let i = 0; i < items.length - 1; ++i)
+            prefixLength += items[i].length;
+        const last = items[items.length - 1];
+        if (prefixLength === 0)
+            return last;
+        const result = new Array(prefixLength + (Array.isArray(last) ? last.length : 1));
+        let index = 0;
+        for (let i = 0; i < items.length - 1; ++i)
+            for (const item of items[i])
+                result[index++] = item;
+        if (Array.isArray(last))
+            for (const item of last)
+                result[index++] = item;
+        else
+            result[index] = last;
         return result;
     }
     length(expr, env) {
@@ -2250,19 +2249,25 @@ class ListLib extends BuiltinLib {
         return lst[k];
     }
     map(expr, env) {
-        const proc = expr[1];
         const lists = this.evalLists('map', expr, env);
+        const length = lists[0].length;
+        if (length === 0)
+            return [];
+        const proc = this.inter.evalProcExpr(expr[1], env);
         const result = [];
-        for (let i = 0; i < lists[0].length; ++i) {
+        for (let i = 0; i < length; ++i) {
             const args = lists.map((list) => this.inter.literalExpr(list[i]));
             result.push(this.inter.evalExpr([proc, ...args], env));
         }
         return result;
     }
     forEach(expr, env) {
-        const proc = expr[1];
         const lists = this.evalLists('for-each', expr, env);
-        for (let i = 0; i < lists[0].length; ++i) {
+        const length = lists[0].length;
+        if (length === 0)
+            return;
+        const proc = this.inter.evalProcExpr(expr[1], env);
+        for (let i = 0; i < length; ++i) {
             const args = lists.map((list) => this.inter.literalExpr(list[i]));
             this.inter.evalExpr([proc, ...args], env);
         }
@@ -2287,10 +2292,12 @@ class ListLib extends BuiltinLib {
     }
     filter(expr, env) {
         this.inter.assertArity(expr, 2, 0);
-        const proc = expr[1];
         const list = this.inter.evalExpr(expr[2], env);
         if (!Array.isArray(list))
             throw `Error: 'filter' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`;
+        if (list.length === 0)
+            return [];
+        const proc = this.inter.evalProcExpr(expr[1], env);
         const result = [];
         for (const item of list) {
             const itemExpr = this.inter.literalExpr(item);
@@ -2798,13 +2805,13 @@ class VectorLib extends BuiltinLib {
             const givenText = given === 1 ? '1 argument' : `${given} arguments`;
             throw `Error: '${form}' requires at least 2 arguments. Given: ${givenText}`;
         }
-        const proc = expr[1];
         const vectors = this.inter
             .mapExprList(expr.slice(2), env)
             .map((value) => requireVector(form, value));
         const length = vectors[0].items.length;
         if (vectors.some((vec) => vec.items.length !== length))
             throw `Error: '${form}' requires vectors of equal length.`;
+        const proc = length === 0 ? undefined : this.inter.evalProcExpr(expr[1], env);
         return { proc, vectors, length };
     }
     applyToVectorElements(proc, vectors, index, env) {

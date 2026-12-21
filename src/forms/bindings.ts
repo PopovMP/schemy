@@ -138,12 +138,12 @@ function evalLet(inter: Interpreter, expr: Expr[], env: Env): any {
 
   const bindings: Expr[] = expr[1]
 
-  return inter.evalInScope(proc, env, () => {
-    if (proc === 'let-values') bindLetValues(inter, bindings, env, 'let-values')
-    else if (proc === 'let*-values') bindLetStarValues(inter, bindings, env, 'let*-values')
-    else bindLetVariables(inter, proc, bindings, env)
+  return inter.evalInScope(proc, env, (scopeEnv: Env) => {
+    if (proc === 'let-values') bindLetValues(inter, bindings, scopeEnv, 'let-values')
+    else if (proc === 'let*-values') bindLetStarValues(inter, bindings, scopeEnv, 'let*-values')
+    else bindLetVariables(inter, proc, bindings, scopeEnv)
 
-    return inter.evalTailList(expr.slice(2), env)
+    return inter.evalTailList(expr.slice(2), scopeEnv)
   })
 }
 
@@ -170,31 +170,31 @@ function evalDo(inter: Interpreter, expr: Expr[], env: Env): any {
   const testClause: Expr[] = expr[2] as Expr[]
   const body: Expr[] = expr.slice(3)
 
-  return inter.evalInScope('do', env, () => {
+  return inter.evalInScope('do', env, (scopeEnv: Env) => {
     // Evaluate initial values outside of the new bindings.
     const inits: SchemeValue[] = bindings.map((binding: [SchemeSymbol, Expr, Expr?]): any =>
-      inter.evalExpr(binding[1], env)
+      inter.evalExpr(binding[1], scopeEnv)
     )
-    for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], inits[i], env)
+    for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], inits[i], scopeEnv)
 
-    while (!inter.isTrue(inter.evalExpr(testClause[0], env))) {
+    while (!inter.isTrue(inter.evalExpr(testClause[0], scopeEnv))) {
       // Eval body
-      if (body.length > 0) inter.evalExprList(body, env)
+      if (body.length > 0) inter.evalExprList(body, scopeEnv)
 
       // Eval steps simultaneously before setting any variable.
       const stepValues: SchemeValue[] = []
       for (const binding of bindings) {
-        if (binding.length === 3) stepValues.push(inter.evalExpr(binding[2] as Expr, env))
+        if (binding.length === 3) stepValues.push(inter.evalExpr(binding[2] as Expr, scopeEnv))
       }
 
       let stepIndex: number = 0
       for (const binding of bindings) {
-        if (binding.length === 3) Env.set(binding[0], stepValues[stepIndex++], env)
+        if (binding.length === 3) Env.set(binding[0], stepValues[stepIndex++], scopeEnv)
       }
     }
 
     const resultExprs: Expr[] = testClause.slice(1)
     if (resultExprs.length === 0) return undefined
-    return inter.evalTailList(resultExprs, env)
+    return inter.evalTailList(resultExprs, scopeEnv)
   })
 }

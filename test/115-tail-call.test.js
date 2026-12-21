@@ -99,4 +99,17 @@ describe('tail-call optimization', function () {
       50
     )
   })
+
+  it('returns closures nested in data after deep tail recursion', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define (make n)
+          (if (= n 0)
+              (let ([base 42]) (list (lambda () base)))
+              (let ([step n]) (make (- n 1)))))
+        ((car (make ${DEEP})))
+      `),
+      42
+    )
+  })
 })

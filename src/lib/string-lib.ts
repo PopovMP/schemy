@@ -286,7 +286,7 @@ class StringLib extends BuiltinLib {
   private compareStringsCaseInsensitive(
     form: string,
     expr: any[],
-    env: any[],
+    env: Env,
     test: (comparison: number) => boolean
   ): boolean {
     const strings: string[] = this.requireStrings(form, expr, env, 2).map((str: string): string => str.toLowerCase())

@@ -1,18 +1,11 @@
-interface ScopeFrame {
-  env: Env
-  scopeStart: number
-}
-
 // A tail-position expression handed back to the trampoline in `evalExpr`.
 class TailCall {
   public readonly expr: Expr
   public readonly env: Env
-  public readonly frames: ScopeFrame[]
 
-  constructor(expr: Expr, env: Env, frames: ScopeFrame[] = []) {
+  constructor(expr: Expr, env: Env) {
     this.expr = expr
     this.env = env
-    this.frames = frames
   }
 }
 
@@ -80,7 +73,7 @@ class Interpreter {
           let result: any
 
           try {
-            result = this.evalExprList(resolvedCodeTree, [])
+            result = this.evalExprList(resolvedCodeTree, Env.root())
           } catch (e: any) {
             callback(String(e))
             return
@@ -95,7 +88,7 @@ class Interpreter {
 
     if (LibManager.hasImport(codeTree)) throw "Error: 'import' requires a callback."
 
-    return this.evalExprList(codeTree, [])
+    return this.evalExprList(codeTree, Env.root())
   }
 
   public evalExprList(exprLst: Expr[], env: Env): any {
@@ -124,8 +117,8 @@ class Interpreter {
   }
 
   // Trampoline: tail calls are executed iteratively without growing the JS stack.
+  // Scope frames are separate Env nodes, so old frames are simply garbage collected.
   public evalExpr(expr: Expr, env: Env): any {
-    const frames: ScopeFrame[] = []
     let currentExpr: Expr = expr
     let currentEnv: Env = env
     let result: any
@@ -135,16 +128,8 @@ class Interpreter {
 
       if (!(result instanceof TailCall)) break
 
-      for (const frame of result.frames) frames.push(frame)
       currentExpr = result.expr
       currentEnv = result.env
-    }
-
-    for (let i: number = frames.length - 1; i >= 0; --i) {
-      const frame: ScopeFrame = frames[i]
-
-      if (isClosure(result)) frame.env.splice(frame.scopeStart, 1)
-      else Env.clear(Env.SCOPE_TAG, frame.env)
     }
 
     return result
@@ -258,6 +243,14 @@ class Interpreter {
     return new LiteralExpr(value)
   }
 
+  // Resolves the procedure operand of a higher-order library call once.
+  // Special forms remain symbols so operator dispatch can recognize them.
+  public evalProcExpr(procExpr: Expr, env: Env): any {
+    if (isSymbol(procExpr) && this.builtinHash[procExpr.name]) return procExpr
+
+    return this.literalExpr(this.evalExpr(procExpr, env))
+  }
+
   public isProcedure(value: SchemeValue): boolean {
     return isClosure(value) || isBuiltinProc(value)
   }
@@ -293,15 +286,12 @@ class Interpreter {
 
     const params: SchemeSymbol | Expr[] = value.params
     const body: Expr[] = value.body
-    const scopeCells: Cell[] = [
-      [Env.SCOPE_TAG, procId],
-      [SchemeSymbol.intern('#args'), args],
-      [SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId)]
-    ]
-    const closureEnv: Env = value.env.concat(scopeCells)
-    const scopeStart: number = closureEnv.length - scopeCells.length
 
     this.validateParams(params, procId)
+
+    const closureEnv: Env = Env.extend(procId, value.env)
+    Env.add(SchemeSymbol.intern('#args'), args, closureEnv)
+    Env.add(SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId), closureEnv)
 
     const argsCount: number = args.length
 
@@ -331,7 +321,7 @@ class Interpreter {
 
     for (let i: number = 0; i < body.length - 1; ++i) this.evalExpr(body[i], closureEnv)
 
-    return new TailCall(body[body.length - 1], closureEnv, [{ env: closureEnv, scopeStart }])
+    return new TailCall(body[body.length - 1], closureEnv)
   }
 
   // A dotted parameter list has exactly one rest parameter at the end.
@@ -361,20 +351,10 @@ class Interpreter {
     }
   }
 
-  // Runs body in a temporary scope and preserves the environment if it returns a closure.
-  public evalInScope(scope: string, env: Env, body: () => any): any {
-    env.push([Env.SCOPE_TAG, scope])
-    const scopeStart: number = env.length - 1
-
-    const res: any = body()
-    const frame: ScopeFrame = { env, scopeStart }
-
-    if (res instanceof TailCall) return new TailCall(res.expr, res.env, [frame, ...res.frames])
-
-    if (isClosure(res)) env.splice(scopeStart, 1)
-    else Env.clear(Env.SCOPE_TAG, env)
-
-    return res
+  // Runs body in a child scope frame. If a closure captures the scope, the frame
+  // stays alive through the closure; otherwise it is garbage collected.
+  public evalInScope(scope: string, env: Env, body: (scopeEnv: Env) => any): any {
+    return body(Env.extend(scope, env))
   }
 
   public assertArity(expr: Expr[], argsCount: number, optionalCount: number): void {

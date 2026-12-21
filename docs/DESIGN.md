@@ -46,35 +46,41 @@ small at the cost of fewer static types on dynamically built syntax.
 
 ## Environments
 
-An environment is `Env = Cell[]`, a flat chain of `[key, value]` cells. A `SCOPE_TAG` sentinel
-cell marks the beginning of a new scope frame:
+An environment is a chain of linked scope frames. Each frame has a parent, a scope name and a
+list of `[key, value]` cells. Cells are shared mutable tuples, so `set!` updates bindings that
+are already visible to captured closures.
 
-- `Env.add` walks backwards and stops at the nearest sentinel, so a binding may shadow an outer
-  scope but cannot be defined twice in the same frame.
-- `Env.lookup` walks the whole chain, then falls back to the loaded libraries.
+- `Env.add` checks only the current frame, so a binding may shadow an outer scope but cannot be
+  defined twice in the same frame.
+- `Env.lookup` walks frames from the current one to the root, then falls back to the loaded
+  libraries.
 - `letrec` installs `null` placeholders whose lookup fails with "Unspecified value" until the
   bindings are initialized.
 
-Temporary scopes are opened by `Interpreter.evalInScope`. When the body finishes normally the
-scope is removed with `Env.clear`. If the body returns a `Closure`, the scope is kept: the
-closure's captured environment still points at those cells, so later calls can resolve its
-free variables.
+Temporary scopes are opened by `Interpreter.evalInScope`, which creates a child frame with
+`Env.extend`. Exiting a scope needs no cleanup: the frame is simply no longer reachable. A
+closure that captures a scope keeps that frame alive through its `env` reference, even when the
+closure is nested inside a list, vector or multiple-values object. Old frames become garbage
+collected, so error unwinding cannot leave stale bindings in an outer scope.
 
 ## Tail calls and the trampoline
 
 Eager evaluation returns ordinary values. Tail positions instead return a `TailCall` holding
-the next expression, its environment, and any scope frames that must be cleaned up after the
-call finishes. `Interpreter.evalExpr` runs a `while` loop (the trampoline):
+the next expression and its environment. `Interpreter.evalExpr` runs a `while` loop (the
+trampoline):
 
 1. Evaluate one expression with `evalExprOnce`.
-2. If the result is a `TailCall`, record its frames and continue with its expression/environment.
-3. Otherwise clean up recorded frames (keeping retained frames when the result is a closure)
-   and return the value.
+2. If the result is a `TailCall`, continue with its expression/environment.
+3. Otherwise return the value.
 
 This gives proper tail recursion without growing the JavaScript stack, including tail calls
 through `if`, `cond`, `case`, `and`, `or`, `begin`, `let`, `do`, `apply` and procedure
-application. Whenever a new tail expression is produced, remember whether an open scope frame
-must be carried along.
+application. Because scope frames are separate environment nodes, tail calls do not accumulate
+cleanup records: abandoned frames are garbage collected as the trampoline advances.
+
+Higher-order library procedures (`map`, `for-each`, `filter`, `vector-map`,
+`vector-for-each`) evaluate their procedure expression once per call instead of once per
+element. List operations such as `append` and `cons` copy into a single result array.
 
 ## Special forms vs libraries
 

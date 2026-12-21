@@ -248,6 +248,50 @@ describe('list lib higher-order and search functions', function () {
     assert.deepStrictEqual(schemy.evaluate("(assq 'b '((a 1) (b 2)))"), [sym('b'), 2])
   })
 
+  it('map returns closures that keep their captured scope', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define fs (map (lambda (x) (lambda () x)) '(1 2 3)))
+        (map (lambda (f) (f)) fs)
+      `),
+      [1, 2, 3]
+    )
+  })
+
+  it('evaluates the procedure expression once', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define calls 0)
+        (define make-proc (lambda () (begin (set! calls (+ calls 1)) (lambda (x) (* x 2)))))
+        (define mapped (map (make-proc) '(1 2 3)))
+        (define mapped-calls calls)
+        (set! calls 0)
+        (define filtered (filter (make-proc) '(1 2 3)))
+        (define filtered-calls calls)
+        (set! calls 0)
+        (for-each (make-proc) '(1 2 3))
+        (list mapped mapped-calls filtered filtered-calls calls)
+      `),
+      [[2, 4, 6], 1, [1, 2, 3], 1, 1]
+    )
+  })
+
+  it('append copies its inputs without mutating them', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define a '(1 2))
+        (define b '(3 4))
+        (define c (append a b))
+        (list c a b)
+      `),
+      [
+        [1, 2, 3, 4],
+        [1, 2],
+        [3, 4]
+      ]
+    )
+  })
+
   it('list-copy, last, take and drop', function () {
     assert.deepStrictEqual(schemy.evaluate("(list-copy '(1 2 3))"), [1, 2, 3])
     assert.strictEqual(schemy.evaluate("(last '(1 2 3))"), 3)

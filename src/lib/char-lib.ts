@@ -29,7 +29,7 @@ class CharLib extends BuiltinLib {
   private compareChars(
     form: string,
     expr: any[],
-    env: any[],
+    env: Env,
     foldCase: boolean,
     compare: (a: number, b: number) => boolean
   ): boolean {

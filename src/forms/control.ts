@@ -2,7 +2,7 @@
 function evalBegin(inter: Interpreter, expr: Expr[], env: Env): any {
   if (expr.length === 1) throw 'Error: Empty begin'
 
-  return inter.evalInScope('begin', env, () => inter.evalTailList(expr.slice(1), env))
+  return inter.evalInScope('begin', env, (scopeEnv: Env) => inter.evalTailList(expr.slice(1), scopeEnv))
 }
 
 // (apply proc arg* list)
@@ -105,12 +105,14 @@ function evalDebug(inter: Interpreter, _expr: Expr[], env: Env): void {
   const maxLen: number = 500
   const envDumpList: string[] = []
 
-  for (let i: number = Math.min(env.length - 1, 20); i > -1; --i) {
-    const cell: Cell = env[i]
-    const keyText: string = cell[0] === Env.SCOPE_TAG ? 'scope' : (cell[0] as SchemeSymbol).name
-    const envText: string = Printer.write(cell[1])
-    const textLine: string = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText
-    envDumpList.push(`${keyText} = ${textLine}`)
+  for (let frame: Env | null = env; frame !== null && envDumpList.length < 20; frame = frame.parent) {
+    for (let i: number = frame.cells.length - 1; i > -1 && envDumpList.length < 20; --i) {
+      const cell: Cell = frame.cells[i]
+      const keyText: string = cell[0].name
+      const envText: string = Printer.write(cell[1])
+      const textLine: string = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText
+      envDumpList.push(`${keyText} = ${textLine}`)
+    }
   }
 
   inter.options.printer(`Environment:\n${envDumpList.join('\n')}\n`)
@@ -144,7 +146,7 @@ function evalEval(inter: Interpreter, expr: Expr[], env: Env): any {
   const [obj] = inter.evalArgs<[any]>(['any'], expr, env)
 
   // A list of expressions (as returned by parse) is evaluated as a code tree.
-  if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0])) return inter.evalTailList(obj, [])
+  if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0])) return inter.evalTailList(obj, Env.root())
 
-  return new TailCall(obj, [])
+  return new TailCall(obj, Env.root())
 }

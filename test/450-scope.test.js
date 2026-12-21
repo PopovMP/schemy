@@ -50,6 +50,70 @@ describe('scope and closures', function () {
     assert.strictEqual(schemy.evaluate('((let ([a 1]) (lambda () a)))'), 1)
   })
 
+  it('keeps let bindings for closures nested in a list', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define pair (let ([a 4]) (list (lambda () a) (lambda (x) (+ a x)))))
+        (list ((car pair)) ((cadr pair) 3))
+      `),
+      [4, 7]
+    )
+  })
+
+  it('keeps function parameters for closures nested in data', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define (make x)
+          (vector (list (lambda () x)) (lambda () (+ x 1))))
+        (define data (make 10))
+        (list ((car (vector-ref data 0))) ((vector-ref data 1)))
+      `),
+      [10, 11]
+    )
+  })
+
+  it('keeps letrec bindings for closures returned inside a list', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define pair
+          (letrec ([even? (lambda (n) (if (= n 0) #t (odd? (- n 1))))]
+                   [odd?  (lambda (n) (if (= n 0) #f (even? (- n 1))))])
+            (list even? odd?)))
+        (list ((car pair) 6) ((cadr pair) 6))
+      `),
+      [true, false]
+    )
+  })
+
+  it('keeps do bindings for closures nested in a list', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define fs (do ([i 0 (+ i 1)])
+                       ((= i 2) (list (lambda () i) (lambda () (+ i 1))))))
+        (list ((car fs)) ((cadr fs)))
+      `),
+      [2, 3]
+    )
+  })
+
+  it('does not leak let bindings into the outer scope', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define f (car (let ([a 1]) (list (lambda () a)))))
+        a
+      `),
+      'Error: Unbound identifier: a'
+    )
+    assert.strictEqual(
+      schemy.evaluate(`
+        (let ([x 1]) (lambda () x))
+        (define x 2)
+        x
+      `),
+      2
+    )
+  })
+
   it('let-values returns a closure with its bindings', function () {
     assert.strictEqual(schemy.evaluate('((let-values ([(a b) (values 2 3)]) (lambda () (+ a b))))'), 5)
   })

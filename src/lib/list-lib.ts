@@ -48,7 +48,13 @@ class ListLib extends BuiltinLib {
   // (cons expr1 expr2)
   private cons(expr: Expr[], env: Env): any[] {
     const [obj1, obj2] = this.inter.evalArgs<[any, any]>(['any', 'any'], expr, env)
-    return Array.isArray(obj2) ? (obj2.length === 0 ? [obj1] : [obj1, ...obj2]) : [obj1, obj2]
+    if (!Array.isArray(obj2)) return [obj1, obj2]
+
+    const result: any[] = new Array(obj2.length + 1)
+    result[0] = obj1
+    for (let i: number = 0; i < obj2.length; ++i) result[i + 1] = obj2[i]
+
+    return result
   }
 
   // (car expr)
@@ -141,15 +147,28 @@ class ListLib extends BuiltinLib {
     if (expr.length === 1) return []
 
     const items: any[] = this.inter.mapExprList(expr.slice(1), env)
-    let result: any = items[0]
+    if (items.length === 1) return items[0]
 
-    for (let i: number = 1; i < items.length; ++i) {
-      if (!Array.isArray(result))
-        throw `Error: 'append' requires list. Given: ${typeName(result)} ${Printer.display(result)}`
-
-      const item: any = items[i]
-      result = result.length === 0 ? item : result.concat(item)
+    // Validate all lists except the last argument before allocating the result.
+    for (let i: number = 0; i < items.length - 1; ++i) {
+      if (!Array.isArray(items[i]))
+        throw `Error: 'append' requires list. Given: ${typeName(items[i])} ${Printer.display(items[i])}`
     }
+
+    let prefixLength: number = 0
+    for (let i: number = 0; i < items.length - 1; ++i) prefixLength += items[i].length
+
+    const last: any = items[items.length - 1]
+    if (prefixLength === 0) return last
+
+    // Copy each part exactly once instead of repeatedly concatenating arrays.
+    const result: any[] = new Array(prefixLength + (Array.isArray(last) ? last.length : 1))
+    let index: number = 0
+
+    for (let i: number = 0; i < items.length - 1; ++i) for (const item of items[i]) result[index++] = item
+
+    if (Array.isArray(last)) for (const item of last) result[index++] = item
+    else result[index] = last
 
     return result
   }
@@ -202,11 +221,14 @@ class ListLib extends BuiltinLib {
 
   // (map proc lst1 lst2 ...)
   private map(expr: Expr[], env: Env): any[] {
-    const proc: any = expr[1]
     const lists: any[][] = this.evalLists('map', expr, env)
+    const length: number = lists[0].length
+    if (length === 0) return []
+
+    const proc: any = this.inter.evalProcExpr(expr[1], env)
     const result: any[] = []
 
-    for (let i: number = 0; i < lists[0].length; ++i) {
+    for (let i: number = 0; i < length; ++i) {
       const args: any[] = lists.map((list: any[]): any => this.inter.literalExpr(list[i]))
       result.push(this.inter.evalExpr([proc, ...args], env))
     }
@@ -216,10 +238,13 @@ class ListLib extends BuiltinLib {
 
   // (for-each proc lst1 lst2 ...)
   private forEach(expr: Expr[], env: Env): void {
-    const proc: any = expr[1]
     const lists: any[][] = this.evalLists('for-each', expr, env)
+    const length: number = lists[0].length
+    if (length === 0) return
 
-    for (let i: number = 0; i < lists[0].length; ++i) {
+    const proc: any = this.inter.evalProcExpr(expr[1], env)
+
+    for (let i: number = 0; i < length; ++i) {
       const args: any[] = lists.map((list: any[]): any => this.inter.literalExpr(list[i]))
       this.inter.evalExpr([proc, ...args], env)
     }
@@ -254,11 +279,12 @@ class ListLib extends BuiltinLib {
   private filter(expr: Expr[], env: Env): any[] {
     this.inter.assertArity(expr, 2, 0)
 
-    const proc: any = expr[1]
     const list: any = this.inter.evalExpr(expr[2], env)
 
     if (!Array.isArray(list)) throw `Error: 'filter' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`
+    if (list.length === 0) return []
 
+    const proc: any = this.inter.evalProcExpr(expr[1], env)
     const result: any[] = []
 
     for (const item of list) {

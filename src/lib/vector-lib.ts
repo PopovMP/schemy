@@ -208,7 +208,7 @@ class VectorLib extends BuiltinLib {
   private evalVectorProcedureArguments(
     form: string,
     expr: any[],
-    env: any[]
+    env: Env
   ): { proc: any; vectors: SchemeVector[]; length: number } {
     if (expr.length < 3) {
       const given: number = expr.length - 1
@@ -216,7 +216,6 @@ class VectorLib extends BuiltinLib {
       throw `Error: '${form}' requires at least 2 arguments. Given: ${givenText}`
     }
 
-    const proc: any = expr[1]
     const vectors: SchemeVector[] = this.inter
       .mapExprList(expr.slice(2), env)
       .map((value: SchemeValue): SchemeVector => requireVector(form, value))
@@ -225,10 +224,12 @@ class VectorLib extends BuiltinLib {
     if (vectors.some((vec: SchemeVector): boolean => vec.items.length !== length))
       throw `Error: '${form}' requires vectors of equal length.`
 
+    const proc: any = length === 0 ? undefined : this.inter.evalProcExpr(expr[1], env)
+
     return { proc, vectors, length }
   }
 
-  private applyToVectorElements(proc: any, vectors: SchemeVector[], index: number, env: any[]): any {
+  private applyToVectorElements(proc: any, vectors: SchemeVector[], index: number, env: Env): any {
     const args: any[] = vectors.map((vec: SchemeVector): any => this.inter.literalExpr(vec.items[index]))
 
     return this.inter.evalExpr([proc, ...args], env)
