@@ -115,6 +115,20 @@ describe('Eval basics', function () {
     it('(format #t "~S\\n" (list 1 2 3 4)) → unspecified', function () {
       assert.strictEqual(schemy.evaluate(`(format #t "~S\\n" (list 1 2 3 4))`), undefined)
     })
+
+    it('supports ~A, ~%, and ~~ placeholders', function () {
+      assert.strictEqual(schemy.evaluate('(format "~A ~S~%~~" 1 2)'), '1 2\n~')
+    })
+  })
+
+  describe('error', function () {
+    it('raises a formatted message', function () {
+      assert.strictEqual(schemy.evaluate('(error "boom" 42)'), 'boom 42')
+    })
+
+    it('requires at least one argument', function () {
+      assert.strictEqual(schemy.evaluate('(error)'), "Error: 'error' requires at least 1 argument. Given: 0 arguments")
+    })
   })
 })
 

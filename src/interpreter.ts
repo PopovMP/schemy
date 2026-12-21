@@ -12,6 +12,7 @@ class Interpreter {
     'define-values': this.evalDefineValues,
     display: this.evalDisplay,
     do: this.evalDo,
+    error: this.evalError,
     eval: this.evalEval,
     format: this.evalFormat,
     if: this.evalIf,
@@ -143,6 +144,21 @@ class Interpreter {
 
   public isTrue(obj: any): boolean {
     return typeof obj !== 'boolean' || obj
+  }
+
+  // Wrap a runtime value into an expression that evaluates back to the same value.
+  public literalExpr(value: any): any {
+    if (typeof value === 'string') return ['string', value]
+    if (Array.isArray(value) && value[0] === 'string' && value.length === 2 && typeof value[1] === 'string')
+      return value
+    if (Array.isArray(value)) return ['quote', value]
+    return value
+  }
+
+  public isProcedure(value: any, env: any[]): boolean {
+    if (this.isClosure(value)) return true
+
+    return typeof value === 'string' && Env.has(value, env, this.libs)
   }
 
   public evalCallArgs(expr: any, env: any[]): any {
@@ -369,17 +385,28 @@ class Interpreter {
     return this.evalInScope('begin', env, () => this.evalExprList(expr.slice(1), env))
   }
 
-  // (apply symbol (list arg*) | expr)
+  // (apply proc arg* list)
   private evalApply(expr: any[], env: any[]): any {
-    this.assertArity(expr, 2, 0)
+    if (expr.length < 3) {
+      const given: number = expr.length - 1
+      const givenText: string = given === 1 ? '1 argument' : `${given} arguments`
+      throw `Error: 'apply' requires at least 2 arguments. Given: ${givenText}`
+    }
 
     const proc: any = expr[1]
-    const args: any = this.evalCallArgs(expr[2], env)
+    const leadingArgs: any[] = []
 
-    if (!Array.isArray(args))
-      throw `Error: 'apply' requires a list of arguments. Given: ${typeof args} ${this.argToStr(args)}`
+    for (let i: number = 2; i < expr.length - 1; ++i) leadingArgs.push(this.evalExpr(expr[i], env))
 
-    return this.evalExpr([proc, ...args], env)
+    const listArgs: any = this.evalExpr(expr[expr.length - 1], env)
+
+    if (!Array.isArray(listArgs))
+      throw `Error: 'apply' requires a list of arguments. Given: ${typeof listArgs} ${this.argToStr(listArgs)}`
+
+    const callExpr: any[] = [proc]
+    for (const arg of [...leadingArgs, ...listArgs]) callExpr.push(this.literalExpr(arg))
+
+    return this.evalExpr(callExpr, env)
   }
 
   // (let ([name value]+) expr+)
@@ -628,6 +655,7 @@ class Interpreter {
 
   // (cond
   //     [test expr+]
+  //     [test => proc]
   //     ...
   //     [else expr+])
   private evalCond(expr: any, env: any[]): any {
@@ -638,9 +666,17 @@ class Interpreter {
         if (!Array.isArray(clause) || clause.length === 0)
           throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`
 
-        if (clause[0] === 'else' || this.isTrue(this.evalExpr(clause[0], env))) {
-          return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+        const test: any = clause[0] === 'else' ? true : this.evalExpr(clause[0], env)
+
+        if (!this.isTrue(test)) continue
+
+        if (clause[1] === '=>') {
+          if (clause.length !== 3) throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`
+
+          return this.evalExpr([clause[2], this.literalExpr(test)], env)
         }
+
+        return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
       }
 
       return undefined
@@ -649,6 +685,7 @@ class Interpreter {
 
   // (case expr
   //     [(datum+) expr]
+  //     [(datum+) => proc]
   //     ...
   //     [else     expr])
   private evalCase(expr: any, env: any[]): any {
@@ -669,6 +706,12 @@ class Interpreter {
           datum === 'else' || datum.some((e: any | any[]) => e === key || (e[0] === 'string' && e[1] === key))
 
         if (!isMatch) continue
+
+        if (clause[1] === '=>') {
+          if (clause.length !== 3) throw `Error: 'case' requires a clause with one or more expressions.`
+
+          return this.evalExpr([clause[2], this.literalExpr(key)], env)
+        }
 
         return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
       }
@@ -760,15 +803,34 @@ class Interpreter {
     if (typeof pattern !== 'string')
       throw `Error: 'format' requires a string pattern. Given: ${typeof pattern} ${this.argToStr(pattern)}`
 
-    const args: string[] = form.slice(patternIndex + 1).map(Printer.stringify)
-
-    // TODO implement different placeholders
+    const values: any[] = form.slice(patternIndex + 1)
     let index: number = 0
-    const text: string = pattern.replace(/~./g, (_: string): string => {
-      if (index >= args.length) throw `Error: 'format' has not enough arguments for the pattern.`
+    let text: string = ''
 
-      return args[index++]
-    })
+    for (let i: number = 0; i < pattern.length; ++i) {
+      if (pattern[i] !== '~') {
+        text += pattern[i]
+        continue
+      }
+
+      if (i + 1 >= pattern.length) throw `Error: 'format' has an incomplete placeholder.`
+
+      const spec: string = pattern[++i]
+
+      if (spec === '~') {
+        text += '~'
+        continue
+      }
+
+      if (spec === '%') {
+        text += '\n'
+        continue
+      }
+
+      if (index >= values.length) throw `Error: 'format' has not enough arguments for the pattern.`
+
+      text += Printer.stringify(values[index++])
+    }
 
     if (!isPrint) return text
 
@@ -795,6 +857,15 @@ class Interpreter {
     if (expr.length !== 2) throw `Error: 'raise' requires 1 argument. Given: ${expr.length - 1}`
 
     throw this.evalExpr(expr[1], env)
+  }
+
+  // (error message args...)
+  private evalError(expr: any[], env: any[]): never {
+    if (expr.length < 2) throw `Error: 'error' requires at least 1 argument. Given: 0 arguments`
+
+    const args: any[] = this.mapExprList(expr.slice(1), env)
+
+    throw args.map((arg: any): string => Printer.stringify(arg)).join(' ')
   }
 
   // (parse src)

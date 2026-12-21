@@ -201,3 +201,59 @@ describe('core-lib arithmetic and comparisons', function () {
     })
   })
 })
+
+describe('core-lib numeric helpers', function () {
+  it('abs', function () {
+    assert.strictEqual(schemy.evaluate('(abs -5)'), 5)
+    assert.strictEqual(schemy.evaluate('(abs 5)'), 5)
+  })
+
+  it('min and max', function () {
+    assert.strictEqual(schemy.evaluate('(min 3 1 2)'), 1)
+    assert.strictEqual(schemy.evaluate('(max 3 1 2)'), 3)
+    assert.strictEqual(schemy.evaluate('(min 4)'), 4)
+  })
+
+  it('min and max validation', function () {
+    assert.strictEqual(schemy.evaluate('(min)'), "Error: 'min' requires at least 1 argument. Given: 0 arguments")
+    assert.strictEqual(schemy.evaluate('(max 1 "a")'), "Error: 'max' requires number. Given: string a")
+  })
+
+  it('expt and sqrt', function () {
+    assert.strictEqual(schemy.evaluate('(expt 2 10)'), 1024)
+    assert.strictEqual(schemy.evaluate('(sqrt 9)'), 3)
+  })
+
+  it('sign and parity predicates', function () {
+    assert.strictEqual(schemy.evaluate('(even? 4)'), true)
+    assert.strictEqual(schemy.evaluate('(even? 3)'), false)
+    assert.strictEqual(schemy.evaluate('(odd? 3)'), true)
+    assert.strictEqual(schemy.evaluate('(odd? -3)'), true)
+    assert.strictEqual(schemy.evaluate('(positive? 1)'), true)
+    assert.strictEqual(schemy.evaluate('(negative? -1)'), true)
+    assert.strictEqual(schemy.evaluate('(positive? 0)'), false)
+  })
+
+  it('quotient and remainder', function () {
+    assert.strictEqual(schemy.evaluate('(quotient 7 2)'), 3)
+    assert.strictEqual(schemy.evaluate('(quotient -7 2)'), -3)
+    assert.strictEqual(schemy.evaluate('(remainder 7 2)'), 1)
+    assert.strictEqual(schemy.evaluate('(remainder -7 2)'), -1)
+    assert.strictEqual(schemy.evaluate('(quotient 5 0)'), "Error: 'quotient' division by zero.")
+    assert.strictEqual(schemy.evaluate('(remainder 5 0)'), "Error: 'remainder' division by zero.")
+  })
+})
+
+describe('core-lib procedures', function () {
+  it('procedure?', function () {
+    assert.strictEqual(schemy.evaluate('(procedure? +)'), true)
+    assert.strictEqual(schemy.evaluate('(procedure? (lambda () 1))'), true)
+    assert.strictEqual(schemy.evaluate('(procedure? 5)'), false)
+  })
+
+  it('call-with-values', function () {
+    assert.strictEqual(schemy.evaluate('(call-with-values (lambda () (values 3 4)) +)'), 7)
+    assert.deepStrictEqual(schemy.evaluate('(call-with-values (lambda () (values 1 2 3)) list)'), [1, 2, 3])
+    assert.strictEqual(schemy.evaluate('(call-with-values (lambda () 5) (lambda (x) (* x 2)))'), 10)
+  })
+})

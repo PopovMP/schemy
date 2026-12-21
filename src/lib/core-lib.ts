@@ -16,7 +16,18 @@ class CoreLib implements ILib {
     '*': this.multiply,
     '/': this.divide,
     modulo: this.modulo,
+    quotient: this.quotient,
+    remainder: this.remainder,
     'zero?': this.isZero,
+    'even?': this.isEven,
+    'odd?': this.isOdd,
+    'positive?': this.isPositive,
+    'negative?': this.isNegative,
+    abs: this.abs,
+    min: this.min,
+    max: this.max,
+    expt: this.expt,
+    sqrt: this.sqrt,
 
     // Numerical comparison
     '=': this.numEqual,
@@ -30,7 +41,11 @@ class CoreLib implements ILib {
     'eq?': this.isEq,
     'equal?': this.isEqual,
 
-    not: this.not
+    not: this.not,
+
+    // Procedures
+    'procedure?': this.isProcedure,
+    'call-with-values': this.callWithValues
   }
 
   public readonly builtinFunc: string[]
@@ -157,6 +172,95 @@ class CoreLib implements ILib {
     return num === 0
   }
 
+  // (quotient num1 num2)
+  private quotient(expr: any[], env: any[]): number {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+
+    if (num2 === 0) throw "Error: 'quotient' division by zero."
+
+    return Math.trunc(num1 / num2)
+  }
+
+  // (remainder num1 num2)
+  private remainder(expr: any[], env: any[]): number {
+    const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+
+    if (num2 === 0) throw "Error: 'remainder' division by zero."
+
+    return num1 % num2
+  }
+
+  // (even? num)
+  private isEven(expr: any[], env: any[]): boolean {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return num % 2 === 0
+  }
+
+  // (odd? num)
+  private isOdd(expr: any[], env: any[]): boolean {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return Math.abs(num % 2) === 1
+  }
+
+  // (positive? num)
+  private isPositive(expr: any[], env: any[]): boolean {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return num > 0
+  }
+
+  // (negative? num)
+  private isNegative(expr: any[], env: any[]): boolean {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return num < 0
+  }
+
+  // (abs num)
+  private abs(expr: any[], env: any[]): number {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return Math.abs(num)
+  }
+
+  // (min num1 num2 ...)
+  private min(expr: any[], env: any[]): number {
+    return this.numericAggregate('min', expr, env, Math.min)
+  }
+
+  // (max num1 num2 ...)
+  private max(expr: any[], env: any[]): number {
+    return this.numericAggregate('max', expr, env, Math.max)
+  }
+
+  private numericAggregate(form: string, expr: any[], env: any[], fn: (...nums: number[]) => number): number {
+    if (expr.length < 2) throw `Error: '${form}' requires at least 1 argument. Given: 0 arguments`
+
+    const nums: number[] = this.inter.mapExprList(expr.slice(1), env)
+
+    for (const num of nums)
+      if (typeof num !== 'number')
+        throw `Error: '${form}' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
+
+    return fn(...nums)
+  }
+
+  // (expt base exponent)
+  private expt(expr: any[], env: any[]): number {
+    const [base, exponent]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+
+    return Math.pow(base, exponent)
+  }
+
+  // (sqrt num)
+  private sqrt(expr: any[], env: any[]): number {
+    const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
+
+    return Math.sqrt(num)
+  }
+
   // (= num1 num2)
   private numEqual(expr: any[], env: any[]): boolean {
     const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
@@ -220,5 +324,22 @@ class CoreLib implements ILib {
     const [obj]: [any] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
     return !this.inter.isTrue(obj)
+  }
+
+  // (procedure? expr)
+  private isProcedure(expr: any[], env: any[]): boolean {
+    const [obj]: [any] = <[any]>this.inter.evalArgs(['any'], expr, env)
+
+    return this.inter.isProcedure(obj, env)
+  }
+
+  // (call-with-values producer consumer)
+  private callWithValues(expr: any[], env: any[]): any {
+    this.inter.assertArity(expr, 2, 0)
+
+    const produced: any = this.inter.evalExpr([expr[1]], env)
+    const values: any[] = Array.isArray(produced) && produced[0] === 'values' ? produced.slice(1) : [produced]
+
+    return this.inter.evalExpr([expr[2], ...values.map((value: any): any => this.inter.literalExpr(value))], env)
   }
 }

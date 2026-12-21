@@ -73,6 +73,7 @@ class Interpreter {
         'define-values': this.evalDefineValues,
         display: this.evalDisplay,
         do: this.evalDo,
+        error: this.evalError,
         eval: this.evalEval,
         format: this.evalFormat,
         if: this.evalIf,
@@ -181,6 +182,20 @@ class Interpreter {
     }
     isTrue(obj) {
         return typeof obj !== 'boolean' || obj;
+    }
+    literalExpr(value) {
+        if (typeof value === 'string')
+            return ['string', value];
+        if (Array.isArray(value) && value[0] === 'string' && value.length === 2 && typeof value[1] === 'string')
+            return value;
+        if (Array.isArray(value))
+            return ['quote', value];
+        return value;
+    }
+    isProcedure(value, env) {
+        if (this.isClosure(value))
+            return true;
+        return typeof value === 'string' && Env.has(value, env, this.libs);
     }
     evalCallArgs(expr, env) {
         const args = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env);
@@ -355,12 +370,22 @@ class Interpreter {
         return this.evalInScope('begin', env, () => this.evalExprList(expr.slice(1), env));
     }
     evalApply(expr, env) {
-        this.assertArity(expr, 2, 0);
+        if (expr.length < 3) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: 'apply' requires at least 2 arguments. Given: ${givenText}`;
+        }
         const proc = expr[1];
-        const args = this.evalCallArgs(expr[2], env);
-        if (!Array.isArray(args))
-            throw `Error: 'apply' requires a list of arguments. Given: ${typeof args} ${this.argToStr(args)}`;
-        return this.evalExpr([proc, ...args], env);
+        const leadingArgs = [];
+        for (let i = 2; i < expr.length - 1; ++i)
+            leadingArgs.push(this.evalExpr(expr[i], env));
+        const listArgs = this.evalExpr(expr[expr.length - 1], env);
+        if (!Array.isArray(listArgs))
+            throw `Error: 'apply' requires a list of arguments. Given: ${typeof listArgs} ${this.argToStr(listArgs)}`;
+        const callExpr = [proc];
+        for (const arg of [...leadingArgs, ...listArgs])
+            callExpr.push(this.literalExpr(arg));
+        return this.evalExpr(callExpr, env);
     }
     evalLet(expr, env) {
         const proc = expr[0];
@@ -551,9 +576,15 @@ class Interpreter {
             for (const clause of clauses) {
                 if (!Array.isArray(clause) || clause.length === 0)
                     throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`;
-                if (clause[0] === 'else' || this.isTrue(this.evalExpr(clause[0], env))) {
-                    return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
+                const test = clause[0] === 'else' ? true : this.evalExpr(clause[0], env);
+                if (!this.isTrue(test))
+                    continue;
+                if (clause[1] === '=>') {
+                    if (clause.length !== 3)
+                        throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`;
+                    return this.evalExpr([clause[2], this.literalExpr(test)], env);
                 }
+                return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
             }
             return undefined;
         });
@@ -573,6 +604,11 @@ class Interpreter {
                 const isMatch = datum === 'else' || datum.some((e) => e === key || (e[0] === 'string' && e[1] === key));
                 if (!isMatch)
                     continue;
+                if (clause[1] === '=>') {
+                    if (clause.length !== 3)
+                        throw `Error: 'case' requires a clause with one or more expressions.`;
+                    return this.evalExpr([clause[2], this.literalExpr(key)], env);
+                }
                 return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
             }
             return undefined;
@@ -641,13 +677,29 @@ class Interpreter {
             throw "Error: 'format' requires a pattern.";
         if (typeof pattern !== 'string')
             throw `Error: 'format' requires a string pattern. Given: ${typeof pattern} ${this.argToStr(pattern)}`;
-        const args = form.slice(patternIndex + 1).map(Printer.stringify);
+        const values = form.slice(patternIndex + 1);
         let index = 0;
-        const text = pattern.replace(/~./g, (_) => {
-            if (index >= args.length)
+        let text = '';
+        for (let i = 0; i < pattern.length; ++i) {
+            if (pattern[i] !== '~') {
+                text += pattern[i];
+                continue;
+            }
+            if (i + 1 >= pattern.length)
+                throw `Error: 'format' has an incomplete placeholder.`;
+            const spec = pattern[++i];
+            if (spec === '~') {
+                text += '~';
+                continue;
+            }
+            if (spec === '%') {
+                text += '\n';
+                continue;
+            }
+            if (index >= values.length)
                 throw `Error: 'format' has not enough arguments for the pattern.`;
-            return args[index++];
-        });
+            text += Printer.stringify(values[index++]);
+        }
         if (!isPrint)
             return text;
         this.options.printer(text);
@@ -667,6 +719,12 @@ class Interpreter {
         if (expr.length !== 2)
             throw `Error: 'raise' requires 1 argument. Given: ${expr.length - 1}`;
         throw this.evalExpr(expr[1], env);
+    }
+    evalError(expr, env) {
+        if (expr.length < 2)
+            throw `Error: 'error' requires at least 1 argument. Given: 0 arguments`;
+        const args = this.mapExprList(expr.slice(1), env);
+        throw args.map((arg) => Printer.stringify(arg)).join(' ');
     }
     evalParse(expr, env) {
         const [scr] = this.evalArgs(['string'], expr, env);
@@ -893,7 +951,22 @@ class Parser {
     isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', "'", '`', ','].includes(ch);
     isWhiteSpace = (ch) => [' ', '\t', '\r', '\n'].includes(ch);
     isLineComment = (ch) => ch === ';';
-    isTextNumber = (tx) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tx);
+    isTextNumber = (tx) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(tx);
+    parseNumberLexeme = (tx) => {
+        if (this.isTextNumber(tx))
+            return Number(tx);
+        const radixMatch = /^#([xXbBoO])([+-]?)([0-9a-fA-F]+)$/.exec(tx);
+        if (!radixMatch)
+            return null;
+        const prefix = radixMatch[1].toLowerCase();
+        const sign = radixMatch[2];
+        const digits = radixMatch[3];
+        const radix = prefix === 'x' ? 16 : prefix === 'b' ? 2 : 8;
+        const validDigits = radix === 16 ? /^[0-9a-fA-F]+$/ : radix === 2 ? /^[01]+$/ : /^[0-7]+$/;
+        if (!validDigits.test(digits))
+            return null;
+        return parseInt(sign + digits, radix);
+    };
     isStringToken(token) {
         return token !== null && typeof token === 'object' && token.type === 'string';
     }
@@ -950,8 +1023,9 @@ class Parser {
         const flushLexeme = () => {
             if (lexeme === '')
                 return;
-            const value = this.isTextNumber(lexeme)
-                ? Number(lexeme)
+            const numberValue = this.parseNumberLexeme(lexeme);
+            const value = numberValue !== null
+                ? numberValue
                 : lexeme === '#t'
                     ? true
                     : lexeme === '#f'
@@ -1263,7 +1337,18 @@ class CoreLib {
         '*': this.multiply,
         '/': this.divide,
         modulo: this.modulo,
+        quotient: this.quotient,
+        remainder: this.remainder,
         'zero?': this.isZero,
+        'even?': this.isEven,
+        'odd?': this.isOdd,
+        'positive?': this.isPositive,
+        'negative?': this.isNegative,
+        abs: this.abs,
+        min: this.min,
+        max: this.max,
+        expt: this.expt,
+        sqrt: this.sqrt,
         '=': this.numEqual,
         '!=': this.numNotEqual,
         '>': this.numGreater,
@@ -1272,7 +1357,9 @@ class CoreLib {
         '<=': this.numLowerOrEqual,
         'eq?': this.isEq,
         'equal?': this.isEqual,
-        not: this.not
+        not: this.not,
+        'procedure?': this.isProcedure,
+        'call-with-values': this.callWithValues
     };
     builtinFunc;
     builtinHash = {};
@@ -1353,6 +1440,61 @@ class CoreLib {
         const [num] = this.inter.evalArgs(['number'], expr, env);
         return num === 0;
     }
+    quotient(expr, env) {
+        const [num1, num2] = this.inter.evalArgs(['number', 'number'], expr, env);
+        if (num2 === 0)
+            throw "Error: 'quotient' division by zero.";
+        return Math.trunc(num1 / num2);
+    }
+    remainder(expr, env) {
+        const [num1, num2] = this.inter.evalArgs(['number', 'number'], expr, env);
+        if (num2 === 0)
+            throw "Error: 'remainder' division by zero.";
+        return num1 % num2;
+    }
+    isEven(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return num % 2 === 0;
+    }
+    isOdd(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return Math.abs(num % 2) === 1;
+    }
+    isPositive(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return num > 0;
+    }
+    isNegative(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return num < 0;
+    }
+    abs(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return Math.abs(num);
+    }
+    min(expr, env) {
+        return this.numericAggregate('min', expr, env, Math.min);
+    }
+    max(expr, env) {
+        return this.numericAggregate('max', expr, env, Math.max);
+    }
+    numericAggregate(form, expr, env, fn) {
+        if (expr.length < 2)
+            throw `Error: '${form}' requires at least 1 argument. Given: 0 arguments`;
+        const nums = this.inter.mapExprList(expr.slice(1), env);
+        for (const num of nums)
+            if (typeof num !== 'number')
+                throw `Error: '${form}' requires number. Given: ${typeof num} ${Printer.stringify(num)}`;
+        return fn(...nums);
+    }
+    expt(expr, env) {
+        const [base, exponent] = this.inter.evalArgs(['number', 'number'], expr, env);
+        return Math.pow(base, exponent);
+    }
+    sqrt(expr, env) {
+        const [num] = this.inter.evalArgs(['number'], expr, env);
+        return Math.sqrt(num);
+    }
     numEqual(expr, env) {
         const [num1, num2] = this.inter.evalArgs(['number', 'number'], expr, env);
         return num1 === num2;
@@ -1390,6 +1532,16 @@ class CoreLib {
     not(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
         return !this.inter.isTrue(obj);
+    }
+    isProcedure(expr, env) {
+        const [obj] = this.inter.evalArgs(['any'], expr, env);
+        return this.inter.isProcedure(obj, env);
+    }
+    callWithValues(expr, env) {
+        this.inter.assertArity(expr, 2, 0);
+        const produced = this.inter.evalExpr([expr[1]], env);
+        const values = Array.isArray(produced) && produced[0] === 'values' ? produced.slice(1) : [produced];
+        return this.inter.evalExpr([expr[2], ...values.map((value) => this.inter.literalExpr(value))], env);
     }
 }
 class ExtLib {
@@ -1429,6 +1581,16 @@ class ListLib {
         'list-tail': this.listTail,
         'make-list': this.makeList,
         map: this.map,
+        'for-each': this.forEach,
+        filter: this.filter,
+        member: this.member,
+        memq: this.memq,
+        assoc: this.assoc,
+        assq: this.assq,
+        'list-copy': this.listCopy,
+        last: this.last,
+        take: this.take,
+        drop: this.drop,
         reverse: this.reverse
     };
     builtinFunc;
@@ -1548,12 +1710,119 @@ class ListLib {
         return lst[k];
     }
     map(expr, env) {
+        const proc = expr[1];
+        const lists = this.evalLists('map', expr, env);
+        const result = [];
+        for (let i = 0; i < lists[0].length; ++i) {
+            const args = lists.map((list) => this.inter.literalExpr(list[i]));
+            result.push(this.inter.evalExpr([proc, ...args], env));
+        }
+        return result;
+    }
+    forEach(expr, env) {
+        const proc = expr[1];
+        const lists = this.evalLists('for-each', expr, env);
+        for (let i = 0; i < lists[0].length; ++i) {
+            const args = lists.map((list) => this.inter.literalExpr(list[i]));
+            this.inter.evalExpr([proc, ...args], env);
+        }
+    }
+    evalLists(form, expr, env) {
+        if (expr.length < 3) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: '${form}' requires 2 arguments. Given: ${givenText}`;
+        }
+        const lists = [];
+        for (let i = 2; i < expr.length; ++i) {
+            const list = this.inter.evalExpr(expr[i], env);
+            if (!Array.isArray(list))
+                throw `Error: '${form}' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`;
+            lists.push(list);
+        }
+        const length = lists[0].length;
+        if (lists.some((list) => list.length !== length))
+            throw `Error: '${form}' requires lists of equal length.`;
+        return lists;
+    }
+    filter(expr, env) {
         this.inter.assertArity(expr, 2, 0);
         const proc = expr[1];
-        const args = this.inter.evalCallArgs(expr[2], env);
-        if (!Array.isArray(args))
-            throw `Error: 'map' requires a list. Given: ${typeof args} ${Printer.stringify(args)}`;
-        return args.map((item) => this.inter.evalExpr([proc, item], env));
+        const list = this.inter.evalExpr(expr[2], env);
+        if (!Array.isArray(list))
+            throw `Error: 'filter' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`;
+        const result = [];
+        for (const item of list) {
+            const itemExpr = this.inter.literalExpr(item);
+            if (this.inter.isTrue(this.inter.evalExpr([proc, itemExpr], env)))
+                result.push(item);
+        }
+        return result;
+    }
+    member(expr, env) {
+        const [obj, list] = this.inter.evalArgs(['any', 'list'], expr, env);
+        const key = this.unwrapString(obj);
+        for (let i = 0; i < list.length; ++i)
+            if (this.isEqual(key, this.unwrapString(list[i])))
+                return list.slice(i);
+        return false;
+    }
+    memq(expr, env) {
+        const [obj, list] = this.inter.evalArgs(['any', 'list'], expr, env);
+        const key = this.unwrapString(obj);
+        for (let i = 0; i < list.length; ++i)
+            if (this.isEq(key, this.unwrapString(list[i])))
+                return list.slice(i);
+        return false;
+    }
+    assoc(expr, env) {
+        const [key, alist] = this.inter.evalArgs(['any', 'list'], expr, env);
+        const lookup = this.unwrapString(key);
+        for (const entry of alist)
+            if (Array.isArray(entry) && entry.length > 0 && this.isEqual(this.unwrapString(entry[0]), lookup))
+                return entry;
+        return false;
+    }
+    assq(expr, env) {
+        const [key, alist] = this.inter.evalArgs(['any', 'list'], expr, env);
+        const lookup = this.unwrapString(key);
+        for (const entry of alist)
+            if (Array.isArray(entry) && entry.length > 0 && this.isEq(this.unwrapString(entry[0]), lookup))
+                return entry;
+        return false;
+    }
+    unwrapString(item) {
+        if (Array.isArray(item) && item.length === 2 && item[0] === 'string' && typeof item[1] === 'string')
+            return item[1];
+        return item;
+    }
+    listCopy(expr, env) {
+        const [list] = this.inter.evalArgs(['list'], expr, env);
+        return [...list];
+    }
+    last(expr, env) {
+        const [list] = this.inter.evalArgs(['list'], expr, env);
+        if (list.length === 0)
+            throw `Error in 'last': Incorrect list structure: ${Printer.stringify(list)}`;
+        return list[list.length - 1];
+    }
+    take(expr, env) {
+        const [list, k] = this.inter.evalArgs(['list', 'number'], expr, env);
+        this.assertListIndex('take', k, list.length);
+        return list.slice(0, k);
+    }
+    drop(expr, env) {
+        const [list, k] = this.inter.evalArgs(['list', 'number'], expr, env);
+        this.assertListIndex('drop', k, list.length);
+        return list.slice(k);
+    }
+    isEq(obj1, obj2) {
+        return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0);
+    }
+    isEqual(obj1, obj2) {
+        return Array.isArray(obj1) || Array.isArray(obj2)
+            ? Printer.stringify(obj1) === Printer.stringify(obj2)
+            : obj1 === obj2;
     }
 }
 class StringLib {
@@ -1564,7 +1833,20 @@ class StringLib {
         'string-length': this.stringLength,
         'string->number': this.stringToNumber,
         'string->uppercase': this.stringToUppercase,
-        'string->downcase': this.stringToDowncase
+        'string->downcase': this.stringToDowncase,
+        substring: this.substring,
+        'string-ref': this.stringRef,
+        'string->list': this.stringToList,
+        'list->string': this.listToString,
+        'string=?': this.stringEqual,
+        'string<?': this.stringLower,
+        'string>?': this.stringGreater,
+        'string-ci=?': this.stringEqualCaseInsensitive,
+        'string-split': this.stringSplit,
+        'string-join': this.stringJoin,
+        'string-trim': this.stringTrim,
+        'starts-with?': this.startsWith,
+        'ends-with?': this.endsWith
     };
     builtinFunc;
     builtinHash = {};
@@ -1608,6 +1890,83 @@ class StringLib {
     stringToDowncase(expr, env) {
         const [str] = this.inter.evalArgs(['string'], expr, env);
         return str.toLowerCase();
+    }
+    substring(expr, env) {
+        const [str, start, end] = (this.inter.evalArgs(['string', 'number', 'number'], expr, env));
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > str.length)
+            throw `Error in 'substring': Index out of range: ${start} ${end}`;
+        return str.slice(start, end);
+    }
+    stringRef(expr, env) {
+        const [str, k] = this.inter.evalArgs(['string', 'number'], expr, env);
+        if (!Number.isInteger(k) || k < 0 || k >= str.length)
+            throw `Error in 'string-ref': Index out of range: ${k}`;
+        return str[k];
+    }
+    stringToList(expr, env) {
+        const [str] = this.inter.evalArgs(['string'], expr, env);
+        return Array.from(str);
+    }
+    listToString(expr, env) {
+        const [list] = this.inter.evalArgs(['list'], expr, env);
+        const parts = [];
+        for (const item of list) {
+            const str = this.itemToString(item);
+            if (str === null)
+                throw `Error: 'list->string' requires a list of strings. Given: ${Printer.stringify(list)}`;
+            parts.push(str);
+        }
+        return parts.join('');
+    }
+    stringEqual(expr, env) {
+        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str1 === str2;
+    }
+    stringLower(expr, env) {
+        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str1 < str2;
+    }
+    stringGreater(expr, env) {
+        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str1 > str2;
+    }
+    stringEqualCaseInsensitive(expr, env) {
+        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str1.toLowerCase() === str2.toLowerCase();
+    }
+    stringSplit(expr, env) {
+        const [str, sep] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str.split(sep);
+    }
+    stringJoin(expr, env) {
+        const [list, sep] = this.inter.evalArgs(['list', 'string'], expr, env);
+        const parts = [];
+        for (const item of list) {
+            const str = this.itemToString(item);
+            if (str === null)
+                throw `Error: 'string-join' requires a list of strings. Given: ${Printer.stringify(list)}`;
+            parts.push(str);
+        }
+        return parts.join(sep);
+    }
+    itemToString(item) {
+        if (typeof item === 'string')
+            return item;
+        if (Array.isArray(item) && item.length === 2 && item[0] === 'string' && typeof item[1] === 'string')
+            return item[1];
+        return null;
+    }
+    stringTrim(expr, env) {
+        const [str] = this.inter.evalArgs(['string'], expr, env);
+        return str.trim();
+    }
+    startsWith(expr, env) {
+        const [str, prefix] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str.startsWith(prefix);
+    }
+    endsWith(expr, env) {
+        const [str, suffix] = this.inter.evalArgs(['string', 'string'], expr, env);
+        return str.endsWith(suffix);
     }
 }
 //# sourceMappingURL=schemy.js.map

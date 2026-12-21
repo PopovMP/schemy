@@ -147,3 +147,26 @@ describe('case validation', function () {
     )
   })
 })
+
+describe('case =>', function () {
+  it('passes the key to the procedure', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (case 5
+          ((1 2) 10)
+          ((5) => (lambda (x) (* x 2)))
+          (else 0))        `),
+      10
+    )
+  })
+
+  it('else => receives the key', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (case 9
+          ((1 2) 10)
+          (else => (lambda (x) (+ x 1))))        `),
+      10
+    )
+  })
+})

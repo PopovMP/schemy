@@ -1,4 +1,6 @@
+alist
 alonso
+assq
 caar
 cadar
 caddar
@@ -10,11 +12,13 @@ cdar
 cddr
 easl
 evlis
+expt
 fibo
 kata
 keymap
 letrec
 lezer
+memq
 miroslav
 mult
 nums

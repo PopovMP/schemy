@@ -30,7 +30,7 @@ const keywords = makeKeywords(
   "' ` , @ . define define-values values λ lambda begin apply set! " +
     'let let* letrec letrec* let-values let*-values do ' +
     'and or if when unless cond case else ' +
-    'display newline format ' +
+    'display newline format error ' +
     'quote quasiquote ' +
     'parse eval debug raise'
 )
@@ -38,14 +38,19 @@ const keywords = makeKeywords(
 const builtinFunc = makeKeywords(
   // Core lib
   'atom? boolean? number? string? null? pair? list? zero? ' +
+    'even? odd? positive? negative? ' +
     '+ - * / = != > >= < <= ' +
-    'eq? equal? not modulo ' +
+    'eq? equal? not modulo quotient remainder abs min max expt sqrt ' +
+    'procedure? call-with-values ' +
     // List lib
     'list cons car cdr caar cadr cdar cddr caddr cadddr caddddr ' +
     'append length list-ref list-tail make-list map reverse ' +
+    'for-each filter member memq assoc assq list-copy last take drop ' +
     // String lib
     'string string-append string-length string->number string->uppercase ' +
-    'string->downcase'
+    'string->downcase substring string-ref string->list list->string ' +
+    'string=? string<? string>? string-ci=? string-split string-join ' +
+    'string-trim starts-with? ends-with?'
 )
 
 const indentKeys = makeKeywords('begin define if lambda parse eval λ')

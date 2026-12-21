@@ -52,6 +52,14 @@ describe('Parser', function () {
     it('Multiple expr', function () {
       assert.deepStrictEqual(parser.tokenize('1 2'), [1, 2])
     })
+
+    it('e-notation numbers', function () {
+      assert.deepStrictEqual(parser.tokenize('1e3 -2.5E-2 +4e+1'), [1000, -0.025, 40])
+    })
+
+    it('radix numbers', function () {
+      assert.deepStrictEqual(parser.tokenize('#xFF #b1010 #o17 #x-1F'), [255, 10, 15, -31])
+    })
   })
 
   describe('tokenize comments', function () {

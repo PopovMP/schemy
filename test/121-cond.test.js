@@ -84,4 +84,24 @@ describe('cond', function () {
       5
     )
   })
+
+  it('=> passes the test value to the procedure', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (cond
+            [(assoc 'b '((a 1) (b 2))) => cadr]
+            [else 0])      `),
+      2
+    )
+  })
+
+  it('=> is not evaluated when the test is false', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (cond
+            [#f => (lambda (x) (error "unreachable"))]
+            [else 7])      `),
+      7
+    )
+  })
 })

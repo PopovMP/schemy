@@ -4,7 +4,24 @@ class Parser {
   private isDelimiter = (ch: string): boolean => ['(', ')', '[', ']', '{', '}', "'", '`', ','].includes(ch)
   private isWhiteSpace = (ch: string): boolean => [' ', '\t', '\r', '\n'].includes(ch)
   private isLineComment = (ch: string): boolean => ch === ';'
-  private isTextNumber = (tx: string): boolean => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tx)
+  private isTextNumber = (tx: string): boolean => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(tx)
+
+  private parseNumberLexeme = (tx: string): number | null => {
+    if (this.isTextNumber(tx)) return Number(tx)
+
+    const radixMatch: RegExpExecArray | null = /^#([xXbBoO])([+-]?)([0-9a-fA-F]+)$/.exec(tx)
+    if (!radixMatch) return null
+
+    const prefix: string = radixMatch[1].toLowerCase()
+    const sign: string = radixMatch[2]
+    const digits: string = radixMatch[3]
+    const radix: number = prefix === 'x' ? 16 : prefix === 'b' ? 2 : 8
+    const validDigits: RegExp = radix === 16 ? /^[0-9a-fA-F]+$/ : radix === 2 ? /^[01]+$/ : /^[0-7]+$/
+
+    if (!validDigits.test(digits)) return null
+
+    return parseInt(sign + digits, radix)
+  }
 
   // A string token is kept as an object so it cannot be confused with a
   // regular symbol named "string" or with brackets inside the string value.
@@ -84,15 +101,17 @@ class Parser {
     const flushLexeme = (): void => {
       if (lexeme === '') return
 
-      const value: string | number | boolean = this.isTextNumber(lexeme)
-        ? Number(lexeme)
-        : lexeme === '#t'
-          ? true
-          : lexeme === '#f'
-            ? false
-            : lexeme === 'λ'
-              ? 'lambda'
-              : lexeme
+      const numberValue: number | null = this.parseNumberLexeme(lexeme)
+      const value: string | number | boolean =
+        numberValue !== null
+          ? numberValue
+          : lexeme === '#t'
+            ? true
+            : lexeme === '#f'
+              ? false
+              : lexeme === 'λ'
+                ? 'lambda'
+                : lexeme
 
       output.push(value)
       lexeme = ''

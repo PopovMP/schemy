@@ -302,14 +302,25 @@ describe('apply', function () {
   })
 })
 
+describe('apply with leading arguments', function () {
+  it('apply builtin function with leading args', function () {
+    assert.strictEqual(easl.evaluate("(apply + 1 2 '(3 4))"), 10)
+  })
+
+  it('apply lambda with leading and list args', function () {
+    assert.strictEqual(easl.evaluate(`(apply (lambda (a b c) (string-append a b c)) "a" "b" '("c"))`), 'abc')
+  })
+})
+
 describe('apply validation', function () {
-  it('requires two arguments', function () {
-    assert.strictEqual(easl.evaluate('(apply +)'), "Error: 'apply' requires 2 arguments. Given: 1 argument")
-    assert.strictEqual(easl.evaluate("(apply + '(1) '(2))"), "Error: 'apply' requires 2 arguments. Given: 3 arguments")
+  it('requires at least two arguments', function () {
+    assert.strictEqual(easl.evaluate('(apply +)'), "Error: 'apply' requires at least 2 arguments. Given: 1 argument")
+    assert.strictEqual(easl.evaluate('(apply)'), "Error: 'apply' requires at least 2 arguments. Given: 0 arguments")
   })
 
   it('requires a list of arguments', function () {
     assert.strictEqual(easl.evaluate('(apply + 5)'), "Error: 'apply' requires a list of arguments. Given: number 5")
+    assert.strictEqual(easl.evaluate('(apply + 1 2)'), "Error: 'apply' requires a list of arguments. Given: number 2")
   })
 
   it('apply a computed procedure', function () {

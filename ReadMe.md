@@ -69,6 +69,8 @@ If `callback` is provided, the result (or an error message) is passed to it inst
 #t                          ; boolean true
 #f                          ; boolean false
 42  -3.5  .5                ; numbers
+1e3  -2.5E-2                ; scientific notation
+#xFF  #b1010  #o17          ; radix numbers (hex, binary, octal)
 "Hello\nworld"              ; strings (\n, \t, \r, "" escapes)
 '()  (1 2 3)  [1 2 3]       ; lists, () [] {} are interchangeable
 'symbol  '(1 2 3)           ; quote abbreviation
@@ -121,10 +123,11 @@ Accepts zero or more bound parameters. A dotted parameter list or a single symbo
 
 #### `apply`
 
-Calls a procedure with a list of arguments.
+Calls a procedure with leading arguments followed by a final list of arguments.
 
 ```scheme
-(apply + '(1 2 3)) ; => 6
+(apply + '(1 2 3))     ; => 6
+(apply + 1 2 '(3 4))   ; => 10
 ```
 
 #### `values`
@@ -135,6 +138,14 @@ Returns multiple values. Used with `define-values`, `let-values`, and `let*-valu
 (define-values (a b) (values 1 2))
 (values)          ; zero values
 (values 1 2 3)    ; three values
+```
+
+#### `call-with-values`
+
+Calls a producer procedure and passes the produced values to a consumer procedure.
+
+```scheme
+(call-with-values (lambda () (values 3 4)) +) ; => 7
 ```
 
 ### Conditionals
@@ -148,11 +159,17 @@ Returns multiple values. Used with `define-values`, `let-values`, and `let*-valu
 
 #### `cond`
 
+Supports `=>` clauses, which pass the test value to the procedure.
+
 ```scheme
 (cond
   ([< x 0] 'negative)
   ([= x 0] 'zero)
   ([else 'positive]))
+
+(cond
+  ([(assoc 'b '((a 1) (b 2))) => cadr]
+   [else 'none])) ; => 2
 ```
 
 #### `case`
@@ -164,6 +181,11 @@ Matches a key against lists of datums. `else` is the fallback clause.
   ((0 2 4 6 8) 'even)
   ((1 3 5 7 9) 'odd)
   (else 'unknown)) ; => even
+
+(case 5
+  ((1 2) 'small)
+  ((5) => (lambda (x) (* x 2)))
+  (else 'other)) ; => 10
 ```
 
 #### `when` and `unless`
@@ -319,10 +341,12 @@ Prints a line break.
 
 #### `format`
 
-Formats a string. Each `~` placeholder is replaced by the next argument. With `#t` as the first argument, it prints the result instead of returning it.
+Formats a string. `~S` and `~A` are replaced by the next argument, `~%` inserts a newline, and `~~` inserts a literal `~`.
+With `#t` as the first argument, it prints the result instead of returning it.
 
 ```scheme
 (format "~S + ~S = ~S" 1 2 3) ; => "1 + 2 = 3"
+(format "~A~%" 42)            ; => "42\n"
 (format #t "value: ~S" 42)    ; prints: value: 42
 ```
 
@@ -336,12 +360,13 @@ Prints the current environment and the next evaluated expression.
 (+ a 2)
 ```
 
-#### `raise`
+#### `raise` and `error`
 
-Raises an error with the given value.
+`raise` throws a value. `error` throws a formatted message.
 
 ```scheme
 (raise "Something went wrong")
+(error "Unexpected value:" 42) ; => "Unexpected value: 42"
 ```
 
 ### Libraries
@@ -374,12 +399,23 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 #### Arithmetic
 
 ```scheme
-(+ 1 2 3)  ; => 6
-(- 5 2)    ; => 3
-(* 2 3 4)  ; => 24
-(/ 8 2)    ; => 4
+(+ 1 2 3)    ; => 6
+(- 5 2)      ; => 3
+(* 2 3 4)    ; => 24
+(/ 8 2)      ; => 4
 (modulo 7 3) ; => 1
-(zero? 0)    ; => #t
+(quotient 7 2)  ; => 3
+(remainder 7 2) ; => 1
+(zero? 0)       ; => #t
+(even? 4)       ; => #t
+(odd? 3)        ; => #t
+(positive? 1)   ; => #t
+(negative? -1)  ; => #t
+(abs -5)        ; => 5
+(min 3 1 2)     ; => 1
+(max 3 1 2)     ; => 3
+(expt 2 10)     ; => 1024
+(sqrt 9)        ; => 3
 ```
 
 #### Numeric comparisons
@@ -399,6 +435,16 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (eq? 'a 'a)            ; => #t
 (equal? '(1 2) '(1 2)) ; => #t
 (not #f)               ; => #t
+```
+
+#### Procedures
+
+```scheme
+(procedure? +)              ; => #t
+(procedure? (lambda () 1))  ; => #t
+(procedure? 5)              ; => #f
+
+(call-with-values (lambda () (values 3 4)) +) ; => 7
 ```
 
 ### List library (`list-lib`)
@@ -433,7 +479,18 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (list-ref '(a b c) 1)    ; => b
 (list-tail '(1 2 3 4) 2) ; => (3 4)
 (make-list 3 'x)         ; => (x x x)
+(list-copy '(1 2 3))     ; => (1 2 3)
+(last '(1 2 3))          ; => 3
+(take '(1 2 3) 2)        ; => (1 2)
+(drop '(1 2 3) 1)        ; => (2 3)
 (map (lambda (x) (* x 2)) '(1 2 3)) ; => (2 4 6)
+(map + '(1 2) '(10 20))             ; => (11 22)
+(filter odd? '(1 2 3 4))            ; => (1 3)
+(for-each display '(1 2 3))         ; prints 123
+(member 2 '(1 2 3))                 ; => (2 3)
+(memq 'b '(a b c))                  ; => (b c)
+(assoc 'b '((a 1) (b 2)))           ; => (b 2)
+(assq 'b '((a 1) (b 2)))            ; => (b 2)
 ```
 
 ### String library (`string-lib`)
@@ -445,6 +502,19 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (string->number "42")               ; => 42
 (string->uppercase "Hello")         ; => "HELLO"
 (string->downcase "Hello")          ; => "hello"
+(substring "hello" 1 4)             ; => "ell"
+(string-ref "hello" 1)              ; => "e"
+(string->list "abc")                ; => ("a" "b" "c")
+(list->string '("a" "b" "c"))      ; => "abc"
+(string=? "a" "a")                 ; => #t
+(string<? "a" "b")                 ; => #t
+(string>? "b" "a")                 ; => #t
+(string-ci=? "Hello" "hello")       ; => #t
+(string-split "a,b,c" ",")         ; => ("a" "b" "c")
+(string-join '("a" "b" "c") "-")  ; => "a-b-c"
+(string-trim "  hi  ")              ; => "hi"
+(starts-with? "hello" "he")        ; => #t
+(ends-with? "hello" "lo")          ; => #t
 ```
 
 ### Extension library (`ext-lib`)

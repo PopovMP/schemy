@@ -205,5 +205,57 @@ describe('list lib edge cases', function () {
     it('empty list', function () {
       assert.deepStrictEqual(schemy.evaluate('(map identity (list))'), [])
     })
+
+    it('maps over multiple lists', function () {
+      assert.deepStrictEqual(schemy.evaluate("(map + '(1 2 3) '(10 20 30))"), [11, 22, 33])
+    })
+
+    it('requires equal length lists', function () {
+      assert.strictEqual(schemy.evaluate("(map + '(1 2) '(10 20 30))"), "Error: 'map' requires lists of equal length.")
+    })
+  })
+})
+
+describe('list lib higher-order and search functions', function () {
+  it('filter', function () {
+    assert.deepStrictEqual(schemy.evaluate("(filter odd? '(1 2 3 4))"), [1, 3])
+    assert.deepStrictEqual(schemy.evaluate('(filter string? (list "a" 1 "b"))'), ['a', 'b'])
+  })
+
+  it('for-each', function () {
+    const output = []
+    const localSchemy = new Schemy()
+
+    const result = localSchemy.evaluate("(for-each display '(1 2 3))", {
+      printer: (text) => output.push(text)
+    })
+
+    assert.strictEqual(result, undefined)
+    assert.deepStrictEqual(output, ['1', '2', '3'])
+  })
+
+  it('member and memq', function () {
+    assert.deepStrictEqual(schemy.evaluate("(member 2 '(1 2 3))"), [2, 3])
+    assert.strictEqual(schemy.evaluate("(member 9 '(1 2 3))"), false)
+    assert.deepStrictEqual(schemy.evaluate("(memq 'b '(a b c))"), ['b', 'c'])
+    assert.deepStrictEqual(schemy.evaluate('(member "b" (quote ("a" "b" "c")))'), [
+      ['string', 'b'],
+      ['string', 'c']
+    ])
+  })
+
+  it('assoc and assq', function () {
+    assert.deepStrictEqual(schemy.evaluate("(assoc 'b '((a 1) (b 2)))"), ['b', 2])
+    assert.strictEqual(schemy.evaluate("(assoc 'z '((a 1) (b 2)))"), false)
+    assert.deepStrictEqual(schemy.evaluate("(assq 'b '((a 1) (b 2)))"), ['b', 2])
+  })
+
+  it('list-copy, last, take and drop', function () {
+    assert.deepStrictEqual(schemy.evaluate("(list-copy '(1 2 3))"), [1, 2, 3])
+    assert.strictEqual(schemy.evaluate("(last '(1 2 3))"), 3)
+    assert.deepStrictEqual(schemy.evaluate("(take '(1 2 3) 2)"), [1, 2])
+    assert.deepStrictEqual(schemy.evaluate("(drop '(1 2 3) 1)"), [2, 3])
+    assert.strictEqual(schemy.evaluate("(last '())"), "Error in 'last': Incorrect list structure: ()")
+    assert.strictEqual(schemy.evaluate("(take '(1 2 3) 4)"), "Error in 'take': Index out of range: 4")
   })
 })
