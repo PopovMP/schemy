@@ -1,17 +1,23 @@
 class Printer {
-  private static escapeString(text: string): string {
-    let result: string = '"'
+  // Escapes the body of a string or pipe-quoted symbol; `quote` also marks
+  // which quote character must be backslash-escaped.
+  private static escapeText(text: string, quote: '"' | '|'): string {
+    let result: string = quote
 
     for (const ch of text) {
       const codePoint: number = ch.codePointAt(0) as number
 
+      if (ch === '\\') {
+        result += '\\\\'
+        continue
+      }
+
+      if (ch === quote) {
+        result += '\\' + quote
+        continue
+      }
+
       switch (ch) {
-        case '"':
-          result += '\\"'
-          break
-        case '\\':
-          result += '\\\\'
-          break
         case '\x07':
           result += '\\a'
           break
@@ -32,45 +38,17 @@ class Printer {
       }
     }
 
-    return result + '"'
+    return result + quote
+  }
+
+  private static escapeString(text: string): string {
+    return Printer.escapeText(text, '"')
   }
 
   private static escapeSymbol(name: string): string {
     if (isPlainSymbolName(name)) return name
 
-    let result: string = '|'
-
-    for (const ch of name) {
-      const codePoint: number = ch.codePointAt(0) as number
-
-      switch (ch) {
-        case '|':
-          result += '\\|'
-          break
-        case '\\':
-          result += '\\\\'
-          break
-        case '\x07':
-          result += '\\a'
-          break
-        case '\b':
-          result += '\\b'
-          break
-        case '\t':
-          result += '\\t'
-          break
-        case '\n':
-          result += '\\n'
-          break
-        case '\r':
-          result += '\\r'
-          break
-        default:
-          result += codePoint < 0x20 || codePoint === 0x7f ? `\\x${codePoint.toString(16)};` : ch
-      }
-    }
-
-    return result + '|'
+    return Printer.escapeText(name, '|')
   }
 
   private static writeChar(char: SchemeChar): string {
@@ -118,10 +96,6 @@ class Printer {
 
   public static display(input: any): string {
     return Printer.formatValue(input, true)
-  }
-
-  public static stringify(input: any): string {
-    return Printer.write(input)
   }
 }
 

@@ -1,72 +1,58 @@
-class ListLib implements ILib {
-  private readonly inter: Interpreter
-  private readonly methods: Record<string, (expr: any[], env: any[]) => any> = {
-    list: this.list,
-
-    cons: this.cons,
-    car: this.car,
-    cdr: this.cdr,
-
-    caar: this.caar,
-    cadr: this.cadr,
-    cdar: this.cdar,
-    cddr: this.cddr,
-
-    caddr: this.caddr,
-    cadddr: this.cadddr,
-    caddddr: this.caddddr,
-
-    append: this.append,
-    length: this.length,
-    'list-ref': this.listRef,
-    'list-tail': this.listTail,
-    'make-list': this.makeList,
-    map: this.map,
-    'for-each': this.forEach,
-    filter: this.filter,
-    member: this.member,
-    memq: this.memq,
-    assoc: this.assoc,
-    assq: this.assq,
-    'list-copy': this.listCopy,
-    last: this.last,
-    take: this.take,
-    drop: this.drop,
-    reverse: this.reverse
-  }
-
-  public readonly builtinFunc: string[]
-  public readonly builtinHash: Record<string, boolean> = {}
-
+class ListLib extends BuiltinLib {
   constructor(interpreter: Interpreter) {
-    this.inter = interpreter
+    super(interpreter)
 
-    this.builtinFunc = Object.keys(this.methods)
-    for (const func of this.builtinFunc) {
-      this.builtinHash[func] = true
-    }
-  }
+    this.registerMethods({
+      list: this.list,
 
-  public libEvalExpr(expr: any[], env: any[]): any | any[] {
-    const name: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
-    return this.methods[name].call(this, expr, env)
+      cons: this.cons,
+      car: this.car,
+      cdr: this.cdr,
+
+      caar: this.caar,
+      cadr: this.cadr,
+      cdar: this.cdar,
+      cddr: this.cddr,
+
+      caddr: this.caddr,
+      cadddr: this.cadddr,
+      caddddr: this.caddddr,
+
+      append: this.append,
+      length: this.length,
+      'list-ref': this.listRef,
+      'list-tail': this.listTail,
+      'make-list': this.makeList,
+      map: this.map,
+      'for-each': this.forEach,
+      filter: this.filter,
+      member: this.member,
+      memq: this.memq,
+      assoc: this.assoc,
+      assq: this.assq,
+      'list-copy': this.listCopy,
+      last: this.last,
+      take: this.take,
+      drop: this.drop,
+      reverse: this.reverse
+    })
   }
 
   // (list expr*)
-  private list(expr: any[], env: any[]): any[] {
+  private list(expr: Expr[], env: Env): any[] {
     if (expr.length === 1) return []
 
     return this.inter.mapExprList(expr.slice(1), env)
   }
 
   // (cons expr1 expr2)
-  private cons(expr: any[], env: any[]): any[] {
-    const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+  private cons(expr: Expr[], env: Env): any[] {
+    const [obj1, obj2] = this.inter.evalArgs<[any, any]>(['any', 'any'], expr, env)
     return Array.isArray(obj2) ? (obj2.length === 0 ? [obj1] : [obj1, ...obj2]) : [obj1, obj2]
   }
 
   // (car expr)
-  private car(expr: any[], env: any[]): any | any[] {
+  private car(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length === 0) throw `Error in 'car': Incorrect list structure: ${Printer.write(obj)}`
@@ -75,7 +61,7 @@ class ListLib implements ILib {
   }
 
   // (cdr expr)
-  private cdr(expr: any[], env: any[]): any | any[] {
+  private cdr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length === 0) throw `Error in 'cdr': Incorrect list structure: ${Printer.write(obj)}`
@@ -84,7 +70,7 @@ class ListLib implements ILib {
   }
 
   // (caar expr)
-  private caar(expr: any[], env: any[]): any | any[] {
+  private caar(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
@@ -94,7 +80,7 @@ class ListLib implements ILib {
   }
 
   // (cdar expr)
-  private cdar(expr: any[], env: any[]): any | any[] {
+  private cdar(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
@@ -104,7 +90,7 @@ class ListLib implements ILib {
   }
 
   // (cadr expr)
-  private cadr(expr: any[], env: any[]): any | any[] {
+  private cadr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 2) throw `Error in 'cadr': Incorrect list structure: ${Printer.write(obj)}`
@@ -113,7 +99,7 @@ class ListLib implements ILib {
   }
 
   // (cddr expr)
-  private cddr(expr: any[], env: any[]): any | any[] {
+  private cddr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 2) throw `Error in 'cddr': Incorrect list structure: ${Printer.write(obj)}`
@@ -122,7 +108,7 @@ class ListLib implements ILib {
   }
 
   // (caddr expr)
-  private caddr(expr: any[], env: any[]): any | any[] {
+  private caddr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 3) throw `Error in 'caddr': Incorrect list structure: ${Printer.write(obj)}`
@@ -131,7 +117,7 @@ class ListLib implements ILib {
   }
 
   // (cadddr expr)
-  private cadddr(expr: any[], env: any[]): any | any[] {
+  private cadddr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 4)
@@ -141,7 +127,7 @@ class ListLib implements ILib {
   }
 
   // (caddddr expr)
-  private caddddr(expr: any[], env: any[]): any | any[] {
+  private caddddr(expr: Expr[], env: Env): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 5)
@@ -151,7 +137,7 @@ class ListLib implements ILib {
   }
 
   // (append list ... last)
-  private append(expr: any[], env: any[]): any {
+  private append(expr: Expr[], env: Env): any {
     if (expr.length === 1) return []
 
     const items: any[] = this.inter.mapExprList(expr.slice(1), env)
@@ -169,22 +155,22 @@ class ListLib implements ILib {
   }
 
   // (length expr)
-  private length(expr: any[], env: any[]): number {
+  private length(expr: Expr[], env: Env): number {
     const [list]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     return list.length
   }
 
   // (reverse expr)
-  private reverse(expr: any[], env: any[]): any[] {
+  private reverse(expr: Expr[], env: Env): any[] {
     const [list]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     return [...list].reverse()
   }
 
   // (make-list size fill)
-  private makeList(expr: any[], env: any[]): any[] {
-    const [size, fill]: [number, any] = <[number, any]>this.inter.evalArgs(['number', 'any'], expr, env)
+  private makeList(expr: Expr[], env: Env): any[] {
+    const [size, fill] = this.inter.evalArgs<[number, any]>(['number', 'any'], expr, env)
 
     if (!Number.isInteger(size) || size < 0)
       throw `Error: 'make-list' requires a non-negative integer size. Given: ${size}`
@@ -197,7 +183,7 @@ class ListLib implements ILib {
   }
 
   // (list-tail list k)
-  private listTail(expr: any[], env: any[]): any[] {
+  private listTail(expr: Expr[], env: Env): any[] {
     const [lst, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
 
     this.assertListIndex('list-tail', k, lst.length)
@@ -206,7 +192,7 @@ class ListLib implements ILib {
   }
 
   // (list-ref list k)
-  private listRef(expr: any[], env: any[]): any {
+  private listRef(expr: Expr[], env: Env): any {
     const [lst, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
 
     this.assertListIndex('list-ref', k, lst.length - 1)
@@ -215,7 +201,7 @@ class ListLib implements ILib {
   }
 
   // (map proc lst1 lst2 ...)
-  private map(expr: any[], env: any[]): any[] {
+  private map(expr: Expr[], env: Env): any[] {
     const proc: any = expr[1]
     const lists: any[][] = this.evalLists('map', expr, env)
     const result: any[] = []
@@ -229,7 +215,7 @@ class ListLib implements ILib {
   }
 
   // (for-each proc lst1 lst2 ...)
-  private forEach(expr: any[], env: any[]): void {
+  private forEach(expr: Expr[], env: Env): void {
     const proc: any = expr[1]
     const lists: any[][] = this.evalLists('for-each', expr, env)
 
@@ -239,7 +225,7 @@ class ListLib implements ILib {
     }
   }
 
-  private evalLists(form: string, expr: any[], env: any[]): any[][] {
+  private evalLists(form: string, expr: Expr[], env: Env): any[][] {
     if (expr.length < 3) {
       const given: number = expr.length - 1
       const givenText: string = given === 1 ? '1 argument' : `${given} arguments`
@@ -265,7 +251,7 @@ class ListLib implements ILib {
   }
 
   // (filter proc lst)
-  private filter(expr: any[], env: any[]): any[] {
+  private filter(expr: Expr[], env: Env): any[] {
     this.inter.assertArity(expr, 2, 0)
 
     const proc: any = expr[1]
@@ -284,7 +270,7 @@ class ListLib implements ILib {
   }
 
   // (member obj lst)
-  private member(expr: any[], env: any[]): any {
+  private member(expr: Expr[], env: Env): any {
     const [obj, list]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
 
     for (let i: number = 0; i < list.length; ++i) if (valueEqual(obj, list[i])) return list.slice(i)
@@ -293,7 +279,7 @@ class ListLib implements ILib {
   }
 
   // (memq obj lst)
-  private memq(expr: any[], env: any[]): any {
+  private memq(expr: Expr[], env: Env): any {
     const [obj, list]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
 
     for (let i: number = 0; i < list.length; ++i) if (valueEq(obj, list[i])) return list.slice(i)
@@ -302,7 +288,7 @@ class ListLib implements ILib {
   }
 
   // (assoc key alist)
-  private assoc(expr: any[], env: any[]): any {
+  private assoc(expr: Expr[], env: Env): any {
     const [key, alist]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
 
     for (const entry of alist) if (Array.isArray(entry) && entry.length > 0 && valueEqual(entry[0], key)) return entry
@@ -311,7 +297,7 @@ class ListLib implements ILib {
   }
 
   // (assq key alist)
-  private assq(expr: any[], env: any[]): any {
+  private assq(expr: Expr[], env: Env): any {
     const [key, alist]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
 
     for (const entry of alist) if (Array.isArray(entry) && entry.length > 0 && valueEq(entry[0], key)) return entry
@@ -320,14 +306,14 @@ class ListLib implements ILib {
   }
 
   // (list-copy lst)
-  private listCopy(expr: any[], env: any[]): any[] {
+  private listCopy(expr: Expr[], env: Env): any[] {
     const [list]: [any[]] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     return [...list]
   }
 
   // (last lst)
-  private last(expr: any[], env: any[]): any {
+  private last(expr: Expr[], env: Env): any {
     const [list]: [any[]] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (list.length === 0) throw `Error in 'last': Incorrect list structure: ${Printer.write(list)}`
@@ -336,7 +322,7 @@ class ListLib implements ILib {
   }
 
   // (take lst k)
-  private take(expr: any[], env: any[]): any[] {
+  private take(expr: Expr[], env: Env): any[] {
     const [list, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
 
     this.assertListIndex('take', k, list.length)
@@ -345,7 +331,7 @@ class ListLib implements ILib {
   }
 
   // (drop lst k)
-  private drop(expr: any[], env: any[]): any[] {
+  private drop(expr: Expr[], env: Env): any[] {
     const [list, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
 
     this.assertListIndex('drop', k, list.length)

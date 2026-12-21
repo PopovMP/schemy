@@ -1,38 +1,46 @@
-class Env {
-  public static readonly SCOPE_TAG: object = { scopeTag: true }
+// Scope frames are separated by a sentinel cell so `define` stops its duplicate
+// check at the frame boundary while `lookup` still searches the whole chain.
+const SCOPE_TAG: unique symbol = Symbol('scope')
 
-  public static add(symbol: SchemeSymbol, value: any, modifier: string, env: any[]): void {
+type ScopeKey = SchemeSymbol | typeof SCOPE_TAG
+type Cell = [key: ScopeKey, value: SchemeValue]
+type Env = Cell[]
+
+// Operations on environment chains. `Env` is also the type of the chain itself.
+const Env = {
+  SCOPE_TAG: SCOPE_TAG as typeof SCOPE_TAG,
+
+  add(symbol: SchemeSymbol, value: SchemeValue, env: Env): void {
     if (value === undefined) throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`
 
     for (let i: number = env.length - 1; i > -1; --i) {
-      const cellKey: any = env[i][0]
+      const cellKey: ScopeKey = env[i][0]
 
-      if (cellKey === Env.SCOPE_TAG) break
+      if (cellKey === SCOPE_TAG) break
 
       if (cellKey === symbol) throw `Error: Identifier already defined: ${symbol.name}`
     }
 
-    env.push([symbol, value, modifier])
-  }
+    env.push([symbol, value])
+  },
 
-  public static set(symbol: SchemeSymbol, value: any, modifier: string, env: any[]): void {
+  set(symbol: SchemeSymbol, value: SchemeValue, env: Env): void {
     if (value === undefined) throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`
 
     for (let i: number = env.length - 1; i > -1; --i) {
       if (env[i][0] === symbol) {
         env[i][1] = value
-        env[i][2] = modifier
         return
       }
     }
 
     throw `Error: Identifier is not defined: ${symbol.name}`
-  }
+  },
 
-  public static lookup(symbol: SchemeSymbol, env: any[], libs: any[]): any {
+  lookup(symbol: SchemeSymbol, env: Env, libs: ILib[]): SchemeValue {
     for (let i: number = env.length - 1; i > -1; --i) {
       if (symbol === env[i][0]) {
-        const val: any = env[i][1]
+        const val: SchemeValue = env[i][1]
 
         if (val === null) throw `Error: Unspecified value of identifier: ${symbol.name}`
 
@@ -43,25 +51,21 @@ class Env {
     for (const lib of libs) if (lib.builtinHash[symbol.name]) return BuiltinProc.intern(symbol.name)
 
     throw `Error: Unbound identifier: ${symbol.name}`
-  }
+  },
 
-  public static has(symbol: SchemeSymbol, env: any[], libs: any[]): boolean {
-    if (Env.hasLocal(symbol, env)) return true
-
-    for (const lib of libs) if (lib.builtinHash[symbol.name]) return true
-
-    return false
-  }
-
-  public static hasLocal(symbol: SchemeSymbol, env: any[]): boolean {
+  hasLocal(symbol: SchemeSymbol, env: Env): boolean {
     for (let i: number = env.length - 1; i > -1; --i) if (symbol === env[i][0]) return true
 
     return false
-  }
+  },
 
-  public static clear(tag: any, env: any[]): void {
-    let cell: any
-    do cell = env.pop()
-    while (cell[0] !== tag)
+  // Pops cells up to and including the given scope tag.
+  clear(tag: ScopeKey, env: Env): void {
+    while (env.length > 0) {
+      const cell: Cell = env.pop() as Cell
+      if (cell[0] === tag) return
+    }
+
+    throw 'Error: Scope frame not found while clearing the environment.'
   }
 }

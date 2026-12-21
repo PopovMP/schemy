@@ -146,7 +146,7 @@ describe('Parser', function () {
 
       const printText = `((define fac (lambda (n) (if (= n 0) 1 (* (fac (- n 1)) n)))) (fac 5))`
 
-      assert.deepStrictEqual(Printer.stringify(ilCode), printText)
+      assert.deepStrictEqual(Printer.write(ilCode), printText)
     })
   })
 })
@@ -306,16 +306,16 @@ describe('Parser numbers and brackets', function () {
 
 describe('Printer', function () {
   it('prints undefined', function () {
-    assert.strictEqual(Printer.stringify(undefined), 'undefined')
+    assert.strictEqual(Printer.write(undefined), 'undefined')
   })
 
   it('prints null as unspecified', function () {
-    assert.strictEqual(Printer.stringify(null), '#<unspecified>')
+    assert.strictEqual(Printer.write(null), '#<unspecified>')
   })
 
   it('prints booleans', function () {
-    assert.strictEqual(Printer.stringify(true), '#t')
-    assert.strictEqual(Printer.stringify(false), '#f')
+    assert.strictEqual(Printer.write(true), '#t')
+    assert.strictEqual(Printer.write(false), '#f')
   })
 
   it('prints numbers, strings, symbols and chars', function () {

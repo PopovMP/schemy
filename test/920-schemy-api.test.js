@@ -64,6 +64,13 @@ describe('Schemy API', function () {
     assert.strictEqual(received, 'Non-matching round braces!')
   })
 
+  it('keeps definitions local to one evaluate call', function () {
+    const schemy = new Schemy()
+
+    assert.strictEqual(schemy.evaluate('(define a 1) a'), 1)
+    assert.strictEqual(schemy.evaluate('a'), 'Error: Unbound identifier: a')
+  })
+
   it('evaluates parsed code', function () {
     const schemy = new Schemy()
 

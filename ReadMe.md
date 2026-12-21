@@ -11,7 +11,7 @@ A small Scheme interpreter written in TypeScript/JavaScript.
 Execute code:
 
 ```javascript
-const Schemy = require('../bin/schemy.js').Schemy
+const { Schemy } = require('./assets/js/schemy.js')
 const schemy = new Schemy()
 
 const code = `(define a 5)
@@ -57,6 +57,12 @@ const res = schemy.evaluate('(scale 5)', {
 
 Available libraries: `core-lib`, `list-lib`, `vector-lib`, `string-lib`, `char-lib`, `symbol-lib`, `ext-lib` (functions passed via `extFunctions`).
 If `callback` is provided, the result (or an error message) is passed to it instead of being returned.
+Without a callback, evaluation errors are returned as a string starting with `Error:`.
+
+Each `evaluate` call starts with a fresh top-level environment: definitions do not persist
+between separate calls. Let bindings inside the code behave normally.
+
+For project layout and interpreter internals, see [docs/DESIGN.md](docs/DESIGN.md).
 
 ### JavaScript value mapping
 
@@ -413,11 +419,25 @@ Prints the current environment and the next evaluated expression.
 
 #### `import`
 
-Loads a library from a URL or local storage (when evaluation is invoked with a callback).
+Loads a library from a URL or local storage. The imported code is inserted in place of the
+`import` form before evaluation, so its definitions are available to the following code.
+Because loading is asynchronous, `import` requires calling `evaluate` with a callback:
+
+```javascript
+schemy.evaluate(`(import (my-lib https://example.com/my-lib.scm)) (my-func 1)`, {}, (result) => {
+  console.log(result)
+})
+```
+
+The URL can be written as a bare token or as a string literal:
 
 ```scheme
 (import (my-lib https://example.com/my-lib.scm))
+(import (my-lib "https://example.com/my-lib.scm"))
 ```
+
+Fetched source text is cached in localStorage (or `./schemy-local-storage/storage.json` under
+Node). Calling `import` without a callback returns an error.
 
 ## Standard procedures
 

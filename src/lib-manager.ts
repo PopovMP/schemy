@@ -1,8 +1,8 @@
 interface ILib {
-  libEvalExpr(expr: any[], env: any[]): any
+  libEvalExpr(expr: Expr[], env: Env): SchemeValue
 
   builtinFunc: string[]
-  builtinHash: any
+  builtinHash: Record<string, boolean>
 }
 
 class LibManager {
@@ -31,56 +31,120 @@ class LibManager {
     }
   }
 
-  public static manageImports(codeTree: any[], callback: (codeTree: any[]) => void): void {
-    const code: any[] = []
-    let currentCodeIndex: number = 0
-
-    searchImports(currentCodeIndex)
-
-    function searchImports(index: number): void {
-      for (let i: number = index; i < codeTree.length; i++) {
-        const expr: any = codeTree[i]
-        if (Array.isArray(expr) && expr[0] === 'import') {
-          currentCodeIndex = i
-          const libUrl: string = expr[1][1]
-          LibManager.importLibrary(libUrl, libManager_import_ready)
-          return
-        } else {
-          code.push(expr)
-        }
-      }
-
-      callback(code)
-    }
-
-    function libManager_import_ready(libCodeTree: any[]): void {
-      code.push(...libCodeTree)
-      searchImports(currentCodeIndex + 1)
-    }
+  public static hasImport(codeTree: Expr[]): boolean {
+    return codeTree.some((expr: Expr): boolean => LibManager.isImportForm(expr))
   }
 
-  public static importLibrary(libUrl: string | any, callback: (lib: any[]) => void): void {
+  private static isImportForm(expr: Expr): expr is Expr[] {
+    return Array.isArray(expr) && isSymbolNamed(expr[0], 'import')
+  }
+
+  // (import (lib-name url))
+  private static importUrl(expr: Expr[]): string {
+    if (expr.length !== 2 || !Array.isArray(expr[1]) || expr[1].length !== 2 || !isSymbol(expr[1][0]))
+      throw `Error: Improper 'import' syntax. Given: ${Printer.write(expr)}`
+
+    const urlNode: Expr = expr[1][1]
+    const libUrl: any = isSymbol(urlNode) ? urlNode.name : urlNode
+
     if (typeof libUrl !== 'string' || libUrl.length === 0) throw 'Error: Empty library name'
 
-    const storedLib: any[] = IoService.getItemFromLocalStorage(libUrl)
-    if (Array.isArray(storedLib) && storedLib.length > 0) {
-      callback(storedLib)
+    return libUrl
+  }
+
+  // Resolves `(import ...)` forms in order and calls `onReady` with the
+  // combined code tree (imported code is inserted in place of the import).
+  public static manageImports(
+    codeTree: Expr[],
+    onReady: (codeTree: Expr[]) => void,
+    onError: (message: string) => void
+  ): void {
+    const resolved: Expr[] = []
+    let index: number = 0
+
+    const next = (): void => {
+      try {
+        while (index < codeTree.length) {
+          const expr: Expr = codeTree[index++]
+
+          if (!LibManager.isImportForm(expr)) {
+            resolved.push(expr)
+            continue
+          }
+
+          const libUrl: string = LibManager.importUrl(expr)
+
+          LibManager.importLibrary(
+            libUrl,
+            (libCode: Expr[]) => {
+              resolved.push(...libCode)
+              next()
+            },
+            onError
+          )
+
+          return
+        }
+
+        onReady(resolved)
+      } catch (e: any) {
+        onError(String(e))
+      }
+    }
+
+    next()
+  }
+
+  public static importLibrary(
+    libUrl: string,
+    onSuccess: (libCode: Expr[]) => void,
+    onError: (message: string) => void
+  ): void {
+    let storedLib: any
+
+    try {
+      storedLib = IoService.getItemFromLocalStorage(libUrl)
+    } catch (e: any) {
+      onError(String(e))
       return
     }
 
-    const libName: string = libUrl.substring(libUrl.lastIndexOf('/') + 1)
+    if (typeof storedLib === 'string' && storedLib.length > 0) {
+      LibManager.parseLibrary(libUrl, storedLib, onSuccess, onError)
+      return
+    }
 
-    IoService.get(libUrl, ioService_get_ready)
+    IoService.get(
+      libUrl,
+      (libText: string) => {
+        try {
+          IoService.setItemToLocalStorage(libUrl, libText)
+        } catch (e: any) {
+          onError(String(e))
+          return
+        }
 
-    function ioService_get_ready(libText: string): void {
-      if (typeof libText !== 'string') throw 'Error: Cannot load library content: ' + libName
+        LibManager.parseLibrary(libUrl, libText, onSuccess, onError)
+      },
+      onError
+    )
+  }
 
-      const parser: Parser = new Parser()
-      const libCode: any[] = parser.parse(libText)
+  private static parseLibrary(
+    libUrl: string,
+    libText: string,
+    onSuccess: (libCode: Expr[]) => void,
+    onError: (message: string) => void
+  ): void {
+    if (typeof libText !== 'string') {
+      onError('Error: Cannot load library content: ' + libUrl)
+      return
+    }
 
-      IoService.setItemToLocalStorage(libUrl, libCode)
-
-      callback(libCode)
+    try {
+      onSuccess(new Parser().parse(libText))
+    } catch (e: any) {
+      onError(String(e))
     }
   }
 }

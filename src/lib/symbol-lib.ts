@@ -1,28 +1,16 @@
-class SymbolLib implements ILib {
-  private readonly inter: Interpreter
-  private readonly methods: Record<string, (expr: any[], env: any[]) => any> = {
-    'symbol=?': this.symbolEqual,
-    'symbol->string': this.symbolToString,
-    'string->symbol': this.stringToSymbol
-  }
-
-  public readonly builtinFunc: string[]
-  public readonly builtinHash: Record<string, boolean> = {}
-
+class SymbolLib extends BuiltinLib {
   constructor(interpreter: Interpreter) {
-    this.inter = interpreter
+    super(interpreter)
 
-    this.builtinFunc = Object.keys(this.methods)
-    for (const func of this.builtinFunc) this.builtinHash[func] = true
-  }
-
-  public libEvalExpr(expr: any[], env: any[]): any {
-    const name: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
-    return this.methods[name].call(this, expr, env)
+    this.registerMethods({
+      'symbol=?': this.symbolEqual,
+      'symbol->string': this.symbolToString,
+      'string->symbol': this.stringToSymbol
+    })
   }
 
   // (symbol=? symbol1 symbol2 ...)
-  private symbolEqual(expr: any[], env: any[]): boolean {
+  private symbolEqual(expr: Expr[], env: Env): boolean {
     if (expr.length - 1 < 2) {
       const given: number = expr.length - 1
       const givenText: string = given === 1 ? '1 argument' : `${given} arguments`
@@ -41,15 +29,15 @@ class SymbolLib implements ILib {
   }
 
   // (symbol->string symbol)
-  private symbolToString(expr: any[], env: any[]): string {
-    const [symbol]: [SchemeSymbol] = <[SchemeSymbol]>this.inter.evalArgs(['symbol'], expr, env)
+  private symbolToString(expr: Expr[], env: Env): string {
+    const [symbol] = this.inter.evalArgs<[SchemeSymbol]>(['symbol'], expr, env)
 
     return symbol.name
   }
 
   // (string->symbol string)
-  private stringToSymbol(expr: any[], env: any[]): SchemeSymbol {
-    const [str]: [string] = <[string]>this.inter.evalArgs(['string'], expr, env)
+  private stringToSymbol(expr: Expr[], env: Env): SchemeSymbol {
+    const [str] = this.inter.evalArgs<[string]>(['string'], expr, env)
 
     return SchemeSymbol.intern(str)
   }

@@ -3,6 +3,7 @@ interface IStorage {
   setItem(key: string, value: string): void
 }
 
+// Node fallback: keeps cached libraries in a JSON file next to the process.
 class FileLocalStorage implements IStorage {
   private readonly dirPath: string
   private readonly filePath: string
@@ -57,55 +58,54 @@ function getLocalStorage(): IStorage {
   return localStorageLib
 }
 
+type FetchSuccess = (text: string) => void
+type FetchFailure = (message: string) => void
+
 class HttpClient {
-  public static get(url: string, callback: (res: string) => void): void {
-    if (typeof window === 'undefined') HttpClient.nodeGet(url, callback)
-    else HttpClient.browserGet(url, callback)
+  public static get(url: string, onSuccess: FetchSuccess, onError: FetchFailure): void {
+    if (typeof window === 'undefined') HttpClient.nodeGet(url, onSuccess, onError)
+    else HttpClient.browserGet(url, onSuccess, onError)
   }
 
-  private static nodeGet(url: string, callback: (res: string) => void): void {
+  private static nodeGet(url: string, onSuccess: FetchSuccess, onError: FetchFailure): void {
     const lib = url.startsWith('https:') ? require('node:https') : require('node:http')
 
-    const request = lib.get(url, (response: any) => {
+    const request = lib.get(url, { agent: false }, (response: any) => {
       if (response.statusCode !== 200) {
         response.resume()
-        throw `Error: GET: ${url}, status code: ${response.statusCode}`
+        onError(`Error: GET: ${url}, status code: ${response.statusCode}`)
+        return
       }
 
       let body = ''
       response.setEncoding('utf8')
       response.on('data', (chunk: string) => (body += chunk))
-      response.on('end', () => callback(body))
+      response.on('end', () => onSuccess(body))
     })
 
-    request.on('error', (e: any) => {
-      throw `Error: GET: ${url}, ${e.message}`
-    })
+    request.on('error', (e: any) => onError(`Error: GET: ${url}, ${e.message}`))
   }
 
-  private static browserGet(url: string, callback: (res: string) => void): void {
+  private static browserGet(url: string, onSuccess: FetchSuccess, onError: FetchFailure): void {
     fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error(`status code: ${response.status}`)
 
         return response.text()
       })
-      .then((text) => callback(text))
-      .catch((e: any) => {
-        throw `Error: GET: ${url}, ${e.message}`
-      })
+      .then((text) => onSuccess(text))
+      .catch((e: any) => onError(`Error: GET: ${url}, ${e.message}`))
   }
 }
 
 class IoService {
-  public static get(url: string, callback: (res: string) => void): void {
-    HttpClient.get(url, callback)
+  public static get(url: string, onSuccess: FetchSuccess, onError: FetchFailure): void {
+    HttpClient.get(url, onSuccess, onError)
   }
 
   public static setItemToLocalStorage(key: string, item: any): void {
     try {
-      if (typeof item === 'string') getLocalStorage().setItem(key, item)
-      else getLocalStorage().setItem(key, JSON.stringify(item))
+      getLocalStorage().setItem(key, JSON.stringify(item))
     } catch (e: any) {
       throw `Error: Set item to local storage: ${key}, ${e.message}`
     }
@@ -113,8 +113,8 @@ class IoService {
 
   public static getItemFromLocalStorage(key: string): any {
     try {
-      const value: any = getLocalStorage().getItem(key)
-      return value && JSON.parse(value)
+      const value: string | null = getLocalStorage().getItem(key)
+      return value === null ? null : JSON.parse(value)
     } catch (e: any) {
       throw 'Error: Get item to local storage: ' + key + ', ' + e.message
     }

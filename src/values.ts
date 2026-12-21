@@ -1,3 +1,12 @@
+// Runtime values range from `SchemeValue` (any Scheme datum) to the narrower `Expr`
+// (a parsed or constructed expression tree node).
+type SchemeValue = any
+
+type ArgType = 'any' | 'list' | 'vector' | 'string' | 'symbol' | 'char' | 'number' | 'boolean' | 'procedure' | 'scalar'
+
+type Expr =
+  SchemeSymbol | SchemeChar | SchemeVector | LiteralExpr | number | boolean | string | null | undefined | Expr[]
+
 class SchemeSymbol {
   private static readonly pool: Map<string, SchemeSymbol> = new Map<string, SchemeSymbol>()
 
@@ -52,19 +61,19 @@ class SchemeChar {
 }
 
 class SchemeVector {
-  public readonly items: any[]
+  public readonly items: SchemeValue[]
 
-  constructor(items: any[]) {
+  constructor(items: SchemeValue[]) {
     this.items = items
   }
 }
 
 class Closure {
-  public readonly params: SchemeSymbol | any[]
-  public readonly body: any[]
-  public readonly env: any[]
+  public readonly params: SchemeSymbol | Expr[]
+  public readonly body: Expr[]
+  public readonly env: Env
 
-  constructor(params: SchemeSymbol | any[], body: any[], env: any[]) {
+  constructor(params: SchemeSymbol | Expr[], body: Expr[], env: Env) {
     this.params = params
     this.body = body
     this.env = env
@@ -97,17 +106,17 @@ class BuiltinProc {
 }
 
 class MultipleValues {
-  public readonly values: any[]
+  public readonly values: SchemeValue[]
 
-  constructor(values: any[]) {
+  constructor(values: SchemeValue[]) {
     this.values = values
   }
 }
 
 class LiteralExpr {
-  public readonly value: any
+  public readonly value: SchemeValue
 
-  constructor(value: any) {
+  constructor(value: SchemeValue) {
     this.value = value
   }
 }
@@ -169,7 +178,7 @@ function isSymbolNamed(value: any, name: string): boolean {
   return value instanceof SchemeSymbol && value.name === name
 }
 
-function typeName(value: any): string {
+function typeName(value: SchemeValue): string {
   if (value === undefined) return 'undefined'
   if (value === null) return 'null'
   if (isSymbol(value)) return 'symbol'

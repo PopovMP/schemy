@@ -6,6 +6,21 @@ class StringToken {
   }
 }
 
+const ABBREVIATION_FORMS: Map<string, string> = new Map([
+  ["'", 'quote'],
+  ['`', 'quasiquote'],
+  [',@', 'unquote-splicing'],
+  [',', 'unquote']
+])
+
+const SIMPLE_ESCAPES: Record<string, string> = {
+  a: '\x07',
+  b: '\b',
+  t: '\t',
+  n: '\n',
+  r: '\r'
+}
+
 class Parser {
   private isOpenParen = (ch: string): boolean => ['(', '[', '{'].includes(ch)
   private isOpenVector = (ch: string): boolean => ch === '#('
@@ -44,29 +59,20 @@ class Parser {
   }
 
   public parse(codeText: string): any[] {
-    const abbrevList: [string, string][] = [
-      ["'", 'quote'],
-      ['`', 'quasiquote'],
-      [',@', 'unquote-splicing'],
-      [',', 'unquote']
-    ]
-
     const codeList: any[] = this.tokenize(codeText)
 
     this.checkMatchingParens(codeList)
 
-    const abbrevResolved: any[] = this.expandAbbreviations(codeList, abbrevList)
+    const abbrevResolved: any[] = this.expandAbbreviations(codeList)
 
     return this.nest(abbrevResolved)
   }
 
-  private expandAbbreviations(codeList: any[], abbrevList: [string, string][]): any[] {
-    const abbreviations: Map<string, string> = new Map(abbrevList)
-
+  private expandAbbreviations(codeList: any[]): any[] {
     // Expands one datum starting at index and returns its flat token sequence.
     const expandDatum = (index: number): [any[], number] => {
       const token: any = codeList[index]
-      const fullForm: string | undefined = this.isPunctuationToken(token) ? abbreviations.get(token) : undefined
+      const fullForm: string | undefined = this.isPunctuationToken(token) ? ABBREVIATION_FORMS.get(token) : undefined
 
       if (fullForm !== undefined) {
         const [inner, nextIndex]: [any[], number] = expandDatum(index + 1)
@@ -108,6 +114,36 @@ class Parser {
     return result
   }
 
+  // Decodes one escape sequence starting at the backslash at `index`.
+  // `kind` selects the error wording and `quoteChars` are the quote characters
+  // that may be escaped in this literal.
+  private readEscape(code: string, index: number, kind: string, quoteChars: string): [string, number] | null {
+    const escaped: string | undefined = code[index + 1]
+    if (escaped === undefined) return null
+
+    if (escaped === '\\') return ['\\', index + 2]
+    if (quoteChars.includes(escaped)) return [escaped, index + 2]
+
+    const simple: string | undefined = SIMPLE_ESCAPES[escaped]
+    if (simple !== undefined) return [simple, index + 2]
+
+    if (escaped === 'x') {
+      let k: number = index + 2
+      let hex: string = ''
+
+      while (k < code.length && /[0-9a-fA-F]/.test(code[k])) {
+        hex += code[k]
+        ++k
+      }
+
+      if (hex.length === 0 || code[k] !== ';') throw `Invalid hex ${kind} escape!`
+
+      return [new SchemeChar(parseInt(hex, 16)).value, k + 1]
+    }
+
+    throw `Unknown ${kind} escape sequence: \\${escaped}`
+  }
+
   private readString(code: string, start: number): [string, number] {
     const chars: string[] = []
     let closed = false
@@ -123,61 +159,11 @@ class Parser {
       }
 
       if (c === '\\') {
-        const escaped: string | undefined = code[j + 1]
-        if (escaped === undefined) break
+        const escape: [string, number] | null = this.readEscape(code, j, 'string', '"|')
+        if (escape === null) break
 
-        switch (escaped) {
-          case 'a':
-            chars.push('\x07')
-            j += 2
-            break
-          case 'b':
-            chars.push('\b')
-            j += 2
-            break
-          case 't':
-            chars.push('\t')
-            j += 2
-            break
-          case 'n':
-            chars.push('\n')
-            j += 2
-            break
-          case 'r':
-            chars.push('\r')
-            j += 2
-            break
-          case '"':
-            chars.push('"')
-            j += 2
-            break
-          case '\\':
-            chars.push('\\')
-            j += 2
-            break
-          case '|':
-            chars.push('|')
-            j += 2
-            break
-          case 'x': {
-            let k: number = j + 2
-            let hex: string = ''
-
-            while (k < code.length && /[0-9a-fA-F]/.test(code[k])) {
-              hex += code[k]
-              ++k
-            }
-
-            if (hex.length === 0 || code[k] !== ';') throw 'Invalid hex string escape!'
-
-            chars.push(new SchemeChar(parseInt(hex, 16)).value)
-            j = k + 1
-            break
-          }
-          default:
-            throw `Unknown string escape sequence: \\${escaped}`
-        }
-
+        chars.push(escape[0])
+        j = escape[1]
         continue
       }
 
@@ -236,57 +222,11 @@ class Parser {
       }
 
       if (c === '\\') {
-        const escaped: string | undefined = code[j + 1]
-        if (escaped === undefined) break
+        const escape: [string, number] | null = this.readEscape(code, j, 'symbol', '|')
+        if (escape === null) break
 
-        switch (escaped) {
-          case 'a':
-            chars.push('\x07')
-            j += 2
-            break
-          case 'b':
-            chars.push('\b')
-            j += 2
-            break
-          case 't':
-            chars.push('\t')
-            j += 2
-            break
-          case 'n':
-            chars.push('\n')
-            j += 2
-            break
-          case 'r':
-            chars.push('\r')
-            j += 2
-            break
-          case '|':
-            chars.push('|')
-            j += 2
-            break
-          case '\\':
-            chars.push('\\')
-            j += 2
-            break
-          case 'x': {
-            let k: number = j + 2
-            let hex: string = ''
-
-            while (k < code.length && /[0-9a-fA-F]/.test(code[k])) {
-              hex += code[k]
-              ++k
-            }
-
-            if (hex.length === 0 || code[k] !== ';') throw 'Invalid hex symbol escape!'
-
-            chars.push(new SchemeChar(parseInt(hex, 16)).value)
-            j = k + 1
-            break
-          }
-          default:
-            throw `Unknown symbol escape sequence: \\${escaped}`
-        }
-
+        chars.push(escape[0])
+        j = escape[1]
         continue
       }
 
@@ -416,52 +356,6 @@ class Parser {
     flushLexeme()
 
     return output
-  }
-
-  public expandSymbolAbbreviation(input: any[], abbrevChar: string, fullForm: string): any[] {
-    const output: any[] = []
-
-    for (let i: number = 0; i < input.length; ++i) {
-      const curr: any = input[i]
-      const next: any = input[i + 1]
-
-      if (curr === abbrevChar && !this.isOpenBracket(next) && next !== abbrevChar) {
-        output.push('(', SchemeSymbol.intern(fullForm), next, ')')
-        ++i
-      } else {
-        output.push(curr)
-      }
-    }
-
-    return output
-  }
-
-  public expandListAbbreviation(input: any[], abbrevChar: string, fullForm: string): any[] {
-    const output: any[] = []
-
-    for (let i: number = 0, paren: number = 0, flag: boolean = false; i < input.length; i++) {
-      const curr: any = input[i]
-      const next: any = input[i + 1]
-
-      if (!flag && curr === abbrevChar && this.isOpenBracket(next)) {
-        output.push('(', SchemeSymbol.intern(fullForm))
-        flag = true
-        continue
-      }
-
-      output.push(curr)
-
-      if (flag && this.isOpenBracket(curr)) ++paren
-
-      if (flag && this.isCloseParen(curr)) --paren
-
-      if (flag && paren === 0) {
-        output.push(')')
-        flag = false
-      }
-    }
-
-    return output.length > input.length ? this.expandListAbbreviation(output, abbrevChar, fullForm) : output
   }
 
   public nest(input: any[]): any[] {

@@ -77,18 +77,12 @@ describe('nested quote abbrev', function () {
     assert.deepStrictEqual(schemy.evaluate(` '('(1)) `), [[sym('quote'), [1]]])
   })
 
-  it("'('(1) 2) text", function () {
-    assert.strictEqual(
-      parser.expandListAbbreviation(parser.tokenize(` '('(1) 2) `), "'", 'quote').join(' '),
-      '( quote ( ( quote ( 1 ) ) 2 ) )'
-    )
+  it("'('(1) 2) parsed", function () {
+    assert.deepStrictEqual(parser.parse(` '('(1) 2) `), [[sym('quote'), [[sym('quote'), [1]], 2]]])
   })
 
-  it("'('(1 2 3) 2) text", function () {
-    assert.strictEqual(
-      parser.expandListAbbreviation(parser.tokenize(` '('(1 2 3) 2) `), "'", 'quote').join(' '),
-      '( quote ( ( quote ( 1 2 3 ) ) 2 ) )'
-    )
+  it("'('(1 2 3) 2) parsed", function () {
+    assert.deepStrictEqual(parser.parse(` '('(1 2 3) 2) `), [[sym('quote'), [[sym('quote'), [1, 2, 3]], 2]]])
   })
 
   it("'('(1) 2)", function () {

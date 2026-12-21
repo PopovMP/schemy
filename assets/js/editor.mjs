@@ -58,7 +58,12 @@ const builtinFunc = makeKeywords(
     'char->integer integer->char char->string char-upcase char-downcase ' +
     'char-alphabetic? char-numeric? char-whitespace? char-upper-case? char-lower-case? ' +
     // Symbol lib
-    'symbol=? symbol->string string->symbol'
+    'symbol=? symbol->string string->symbol ' +
+    // Vector lib
+    'vector? vector make-vector vector-length vector-ref vector-set! ' +
+    'vector->list list->vector vector->string string->vector ' +
+    'vector-copy vector-copy! vector-append vector-fill! ' +
+    'vector-map vector-for-each'
 )
 
 const indentKeys = makeKeywords('begin define if lambda parse eval λ')

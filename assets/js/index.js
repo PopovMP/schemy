@@ -44,7 +44,7 @@ function initialize() {
   }
 
   app.examples = examplesList
-  app.evalOptions = { printer: interpreter_print }
+  app.evalOptions = { printer: printOutput }
   app.schemy = new Schemy()
   app.drafts = loadDrafts()
 
@@ -56,16 +56,16 @@ function initialize() {
 }
 
 function bindEvents() {
-  app.view.buttonRun.addEventListener('click', buttonRun_click)
-  app.view.buttonFormat.addEventListener('click', buttonFormat_click)
-  app.view.buttonReset.addEventListener('click', buttonReset_click)
-  app.view.buttonShare.addEventListener('click', buttonShare_click)
-  app.view.buttonNew.addEventListener('click', buttonNew_click)
-  app.view.buttonCopyOutput.addEventListener('click', buttonCopyOutput_click)
-  app.view.buttonClearOutput.addEventListener('click', buttonClearOutput_click)
+  app.view.buttonRun.addEventListener('click', handleRunClick)
+  app.view.buttonFormat.addEventListener('click', handleFormatClick)
+  app.view.buttonReset.addEventListener('click', handleResetClick)
+  app.view.buttonShare.addEventListener('click', handleShareClick)
+  app.view.buttonNew.addEventListener('click', handleNewClick)
+  app.view.buttonCopyOutput.addEventListener('click', handleCopyOutputClick)
+  app.view.buttonClearOutput.addEventListener('click', handleClearOutputClick)
   app.view.searchInput.addEventListener('input', () => renderExamples(app.view.searchInput.value))
-  document.addEventListener('keydown', document_keydown)
-  window.addEventListener('beforeunload', window_beforeUnload)
+  document.addEventListener('keydown', handleDocumentKeydown)
+  window.addEventListener('beforeunload', handleBeforeUnload)
 }
 
 /* Storage */
@@ -337,25 +337,25 @@ function showOutput(output, forceError) {
   app.view.outputEmpty.hidden = true
 }
 
-function interpreter_print(output) {
+function printOutput(output) {
   showOutput(output)
 }
 
 /* Actions */
 
-function buttonRun_click(event) {
+function handleRunClick(event) {
   event.preventDefault()
   runCode(getEditorCode())
 }
 
-function buttonFormat_click(event) {
+function handleFormatClick(event) {
   event.preventDefault()
   const changed = SchemyEditor.formatCode(app.editor)
   showToast(changed ? 'Code formatted' : 'Code is already formatted')
   app.editor.focus()
 }
 
-function buttonReset_click(event) {
+function handleResetClick(event) {
   event.preventDefault()
 
   if (app.currentKey === SCRATCH_KEY) {
@@ -375,7 +375,7 @@ function buttonReset_click(event) {
   app.editor.focus()
 }
 
-function buttonShare_click(event) {
+function handleShareClick(event) {
   event.preventDefault()
   const baseUrl = window.location.origin + window.location.pathname
   const url = baseUrl + '#code=' + encodeCode(getEditorCode())
@@ -383,12 +383,12 @@ function buttonShare_click(event) {
   copyText(url).then((ok) => showToast(ok ? 'Link copied to clipboard' : 'Could not copy the link'))
 }
 
-function buttonNew_click(event) {
+function handleNewClick(event) {
   event.preventDefault()
   selectScratch()
 }
 
-function buttonCopyOutput_click(event) {
+function handleCopyOutputClick(event) {
   event.preventDefault()
   const text = app.view.codeOutputElem.textContent
 
@@ -400,14 +400,14 @@ function buttonCopyOutput_click(event) {
   copyText(text).then((ok) => showToast(ok ? 'Output copied' : 'Could not copy output'))
 }
 
-function buttonClearOutput_click(event) {
+function handleClearOutputClick(event) {
   event.preventDefault()
   clearOutput()
 }
 
 /* Keyboard shortcuts */
 
-function document_keydown(event) {
+function handleDocumentKeydown(event) {
   const key = event.key.toLowerCase()
 
   if (event.ctrlKey && key === 'l') {
@@ -508,7 +508,7 @@ function showToast(message) {
   }, 2200)
 }
 
-function window_beforeUnload() {
+function handleBeforeUnload() {
   if (app.saveTimer !== null) {
     window.clearTimeout(app.saveTimer)
     app.saveTimer = null

@@ -4,8 +4,6 @@ class Options {
   public extContext: any = this
   public extFunctions: any = {}
 
-  constructor() {}
-
   public static parse(options: any): Options {
     const evalOptions: Options = new Options()
 

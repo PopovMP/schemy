@@ -1,7 +1,7 @@
 {
   "name": "schemy",
   "version": "0.1.0",
-  "main": "./assets/is/schemy.js",
+  "main": "./assets/js/schemy.js",
   "description": "Schemy - a subset of Scheme",
   "keywords": [
     "scheme",
