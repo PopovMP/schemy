@@ -57,11 +57,16 @@ describe('Schemy API', function () {
   it('calls the callback with an error', function () {
     const schemy = new Schemy()
     let received
+    let failed
 
-    const returned = schemy.evaluate('(+ 1', {}, (value) => (received = value))
+    const returned = schemy.evaluate('(+ 1', {}, (value, error) => {
+      received = value
+      failed = error
+    })
 
     assert.strictEqual(returned, undefined)
     assert.strictEqual(received, 'Non-matching round braces!')
+    assert.strictEqual(failed, true)
   })
 
   it('keeps definitions local to one evaluate call', function () {

@@ -21,6 +21,18 @@ const res = schemy.evaluate(code)
 console.log(res) // -> 10
 ```
 
+### Command line
+
+Run a Scheme source file with Node:
+
+```console
+node schemy.js ./my/script.scm
+```
+
+The CLI writes `display` and `newline` output as the program runs. If the program's final
+expression returns a value, that value is written after evaluation using Scheme notation.
+After installing the package, the same entry point is available as `schemy ./my/script.scm`.
+
 ## Use in browser
 
 ```javascript
@@ -57,6 +69,7 @@ const res = schemy.evaluate('(scale 5)', {
 
 Available libraries: `core-lib`, `list-lib`, `vector-lib`, `string-lib`, `char-lib`, `symbol-lib`, `ext-lib` (functions passed via `extFunctions`).
 If `callback` is provided, the result (or an error message) is passed to it instead of being returned.
+The callback's second argument is `true` for evaluation errors and `false` for successful results.
 Without a callback, evaluation errors are returned as a string starting with `Error:`.
 
 Each `evaluate` call starts with a fresh top-level environment: definitions do not persist

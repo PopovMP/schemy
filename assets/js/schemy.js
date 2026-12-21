@@ -129,11 +129,11 @@ class Interpreter {
                     result = this.evalExprList(resolvedCodeTree, Env.root());
                 }
                 catch (e) {
-                    callback(String(e));
+                    callback(String(e), true);
                     return;
                 }
-                callback(result);
-            }, (message) => callback(message));
+                callback(result, false);
+            }, (message) => callback(message, true));
             return;
         }
         if (LibManager.hasImport(codeTree))
@@ -1033,7 +1033,7 @@ class Schemy {
         }
         catch (e) {
             if (typeof callback === 'function')
-                callback(String(e));
+                callback(String(e), true);
             else
                 return String(e);
         }

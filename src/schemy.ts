@@ -9,7 +9,7 @@ class Schemy {
 
       return interpreter.evalCodeTree(ilCode, options, callback)
     } catch (e: any) {
-      if (typeof callback === 'function') callback(String(e))
+      if (typeof callback === 'function') callback(String(e), true)
       else return String(e)
     }
   }

@@ -51,6 +51,16 @@ export default tseslint.config(
     }
   },
   {
+    files: ['schemy.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: globals.node
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off'
+    }
+  },
+  {
     files: ['assets/js/index.js'],
     languageOptions: {
       sourceType: 'script',

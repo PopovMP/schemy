@@ -75,13 +75,13 @@ class Interpreter {
           try {
             result = this.evalExprList(resolvedCodeTree, Env.root())
           } catch (e: any) {
-            callback(String(e))
+            callback(String(e), true)
             return
           }
 
-          callback(result)
+          callback(result, false)
         },
-        (message: string) => callback(message)
+        (message: string) => callback(message, true)
       )
       return
     }
