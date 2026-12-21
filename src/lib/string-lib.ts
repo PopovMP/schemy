@@ -24,10 +24,18 @@ class StringLib implements ILib {
   }
 
   // (string expr)
-  private string(expr: any[], _env: any[]): string {
+  // The parser compiles string literals to (string <raw text>). A raw string
+  // argument is therefore the literal content; anything else is evaluated.
+  private string(expr: any[], env: any[]): string {
     if (expr.length !== 2) throw "Error: 'string' requires 1 argument. Given: " + (expr.length - 1)
 
-    return expr[1]
+    if (typeof expr[1] === 'string') return expr[1]
+
+    const value: any = this.inter.evalExpr(expr[1], env)
+    if (typeof value !== 'string')
+      throw `Error: 'string' requires string. Given: ${typeof value} ${Printer.stringify(value)}`
+
+    return value
   }
 
   // (string-append expr*)
@@ -35,7 +43,7 @@ class StringLib implements ILib {
     return this.inter
       .mapExprList(expr.slice(1), env)
       .map(Printer.stringify)
-      .reduce((acc: string, e: string) => acc + e)
+      .reduce((acc: string, e: string) => acc + e, '')
   }
 
   // (string-length str)

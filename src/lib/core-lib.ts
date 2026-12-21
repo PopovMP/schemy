@@ -99,24 +99,12 @@ class CoreLib implements ILib {
 
   // (+ num1 num2 ...)
   private add(expr: any[], env: any[]): number {
-    if (expr.length === 1) return 0
-
-    if (expr.length === 2) {
-      const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
-
-      return num
-    }
-
-    if (expr.length === 3) {
-      const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
-
-      return num1 + num2
-    }
-
     let sum: number = 0
+
     for (let i: number = 1; i < expr.length; ++i) {
-      const num = this.inter.evalExpr(expr[i], env)
-      if (typeof num !== 'number') throw `Error: '+' requires a number. Given: ${num}`
+      const num: any = this.inter.evalExpr(expr[i], env)
+      if (typeof num !== 'number') throw `Error: '+' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
+
       sum += num
     }
 
@@ -132,25 +120,11 @@ class CoreLib implements ILib {
 
   // (* num1 num2 ...)
   private multiply(expr: any[], env: any[]): number {
-    if (expr.length === 1) return 1
-
-    if (expr.length === 2) {
-      const [num]: [number] = <[number]>this.inter.evalArgs(['number'], expr, env)
-
-      return num
-    }
-
-    if (expr.length === 3) {
-      const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
-
-      return num1 * num2
-    }
-
     let res: number = 1
-    for (let i: number = 1; i < expr.length; ++i) {
-      const num = this.inter.evalExpr(expr[i], env)
 
-      if (typeof num !== 'number') throw `Error: '*' requires a number. Given: ${num}`
+    for (let i: number = 1; i < expr.length; ++i) {
+      const num: any = this.inter.evalExpr(expr[i], env)
+      if (typeof num !== 'number') throw `Error: '*' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
 
       res *= num
     }
@@ -170,6 +144,8 @@ class CoreLib implements ILib {
   // (modulo num1 num2)
   private modulo(expr: any[], env: any[]): number {
     const [num1, num2]: [number, number] = <[number, number]>this.inter.evalArgs(['number', 'number'], expr, env)
+
+    if (num2 === 0) throw "Error: 'modulo' division by zero."
 
     return num1 % num2
   }

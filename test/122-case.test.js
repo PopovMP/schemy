@@ -126,3 +126,24 @@ describe('case', function () {
     )
   })
 })
+
+describe('case validation', function () {
+  it('string datum', function () {
+    assert.strictEqual(schemy.evaluate('(case "a" (("a") "A"))'), 'A')
+  })
+
+  it('improper clause', function () {
+    assert.strictEqual(schemy.evaluate('(case 1 5)'), "Error: Improper 'case' clause. Given: 5")
+  })
+
+  it('datum must be in a list', function () {
+    assert.strictEqual(schemy.evaluate('(case 1 (2 "x"))'), "Error: 'case' requires datum to be in a list. Given: 2")
+  })
+
+  it('clause requires expressions', function () {
+    assert.strictEqual(
+      schemy.evaluate('(case 1 ((1)))'),
+      "Error: 'case' requires a clause with one or more expressions."
+    )
+  })
+})

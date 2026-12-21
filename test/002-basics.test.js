@@ -2,7 +2,7 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
 
@@ -115,5 +115,35 @@ describe('Eval basics', function () {
     it('(format #t "~S\\n" (list 1 2 3 4)) → unspecified', function () {
       assert.strictEqual(schemy.evaluate(`(format #t "~S\\n" (list 1 2 3 4))`), undefined)
     })
+  })
+})
+
+describe('format validation and printing', function () {
+  it('prints with format #t', function () {
+    const output = []
+    const localSchemy = new Schemy()
+
+    const result = localSchemy.evaluate('(format #t "foo ~S" "bar")', {
+      printer: (text) => output.push(text)
+    })
+
+    assert.strictEqual(result, undefined)
+    assert.deepStrictEqual(output, ['foo bar'])
+  })
+
+  it('requires a pattern', function () {
+    assert.strictEqual(schemy.evaluate('(format)'), "Error: 'format' requires a pattern.")
+    assert.strictEqual(schemy.evaluate('(format 1)'), "Error: 'format' requires a pattern.")
+  })
+
+  it('requires a string pattern', function () {
+    assert.strictEqual(schemy.evaluate('(format 1 2)'), "Error: 'format' requires a string pattern. Given: number 2")
+  })
+
+  it('requires enough arguments for placeholders', function () {
+    assert.strictEqual(
+      schemy.evaluate('(format "~S ~S" 1)'),
+      "Error: 'format' has not enough arguments for the pattern."
+    )
   })
 })

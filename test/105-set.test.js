@@ -59,3 +59,15 @@ describe('set!', function () {
     )
   })
 })
+
+describe('set! validation', function () {
+  it('cannot set an unspecified value', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define a 1)
+        (set! a (if #f 2))
+      `),
+      'Error: Cannot set unspecified value to identifier: a.'
+    )
+  })
+})

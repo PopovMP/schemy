@@ -81,3 +81,129 @@ describe('list lib', function () {
     })
   })
 })
+
+describe('list lib edge cases', function () {
+  describe('accessors', function () {
+    it('cdar', function () {
+      assert.deepStrictEqual(schemy.evaluate('(cdar (list (list 1 2 3) 4))'), [2, 3])
+    })
+
+    it('cddr', function () {
+      assert.deepStrictEqual(schemy.evaluate('(cddr (list 1 2 3 4))'), [3, 4])
+    })
+
+    it('caddddr', function () {
+      assert.strictEqual(schemy.evaluate('(caddddr (list 1 2 3 4 5))'), 5)
+    })
+
+    it('car of empty list', function () {
+      assert.strictEqual(schemy.evaluate('(car (list))'), "Error in 'car': Incorrect list structure: ()")
+    })
+
+    it('caar of flat list', function () {
+      assert.strictEqual(schemy.evaluate('(caar (list 1 2))'), "Error in 'caar': Incorrect list structure: (1 2)")
+    })
+
+    it('cadr of short list', function () {
+      assert.strictEqual(schemy.evaluate('(cadr (list 1))'), "Error in 'cadr': Incorrect list structure: (1)")
+    })
+  })
+
+  describe('append edge cases', function () {
+    it('no arguments', function () {
+      assert.deepStrictEqual(schemy.evaluate('(append)'), [])
+    })
+
+    it('one list', function () {
+      assert.deepStrictEqual(schemy.evaluate("(append '(1 2))"), [1, 2])
+    })
+
+    it('three lists', function () {
+      assert.deepStrictEqual(schemy.evaluate("(append '(1) '(2) '(3 4))"), [1, 2, 3, 4])
+    })
+
+    it('requires a list before the last argument', function () {
+      assert.strictEqual(schemy.evaluate(`(append "a" '(1))`), "Error: 'append' requires list. Given: string a")
+    })
+  })
+
+  describe('make-list validation', function () {
+    it('empty list', function () {
+      assert.deepStrictEqual(schemy.evaluate('(make-list 0 1)'), [])
+    })
+
+    it('negative size', function () {
+      assert.strictEqual(
+        schemy.evaluate('(make-list -1 2)'),
+        "Error: 'make-list' requires a non-negative integer size. Given: -1"
+      )
+    })
+
+    it('non-integer size', function () {
+      assert.strictEqual(
+        schemy.evaluate('(make-list 2.5 2)'),
+        "Error: 'make-list' requires a non-negative integer size. Given: 2.5"
+      )
+    })
+
+    it('boolean fill', function () {
+      assert.deepStrictEqual(schemy.evaluate('(make-list 3 #t)'), [true, true, true])
+    })
+  })
+
+  describe('list-tail validation', function () {
+    it('position equal to length', function () {
+      assert.deepStrictEqual(schemy.evaluate("(list-tail '(1 2) 2)"), [])
+    })
+
+    it('position out of range', function () {
+      assert.strictEqual(schemy.evaluate("(list-tail '(1 2) 3)"), "Error in 'list-tail': Index out of range: 3")
+    })
+
+    it('negative position', function () {
+      assert.strictEqual(schemy.evaluate("(list-tail '(1 2) -1)"), "Error in 'list-tail': Index out of range: -1")
+    })
+  })
+
+  describe('list-ref', function () {
+    it('first item', function () {
+      assert.strictEqual(schemy.evaluate("(list-ref '(1 2 3) 0)"), 1)
+    })
+
+    it('last item', function () {
+      assert.strictEqual(schemy.evaluate("(list-ref '(1 2 3) 2)"), 3)
+    })
+
+    it('out of range', function () {
+      assert.strictEqual(schemy.evaluate("(list-ref '(1 2) 2)"), "Error in 'list-ref': Index out of range: 2")
+    })
+
+    it('negative position', function () {
+      assert.strictEqual(schemy.evaluate("(list-ref '(1 2) -1)"), "Error in 'list-ref': Index out of range: -1")
+    })
+  })
+
+  describe('reverse', function () {
+    it('reverses a list', function () {
+      assert.deepStrictEqual(schemy.evaluate("(reverse '(1 2 3))"), [3, 2, 1])
+    })
+
+    it('empty list', function () {
+      assert.deepStrictEqual(schemy.evaluate("(reverse '())"), [])
+    })
+  })
+
+  describe('map errors', function () {
+    it('requires two arguments', function () {
+      assert.strictEqual(schemy.evaluate('(map identity)'), "Error: 'map' requires 2 arguments. Given: 1 argument")
+    })
+
+    it('requires a list', function () {
+      assert.strictEqual(schemy.evaluate('(map identity 5)'), "Error: 'map' requires a list. Given: number 5")
+    })
+
+    it('empty list', function () {
+      assert.deepStrictEqual(schemy.evaluate('(map identity (list))'), [])
+    })
+  })
+})

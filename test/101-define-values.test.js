@@ -37,3 +37,51 @@ describe('define-values', function () {
     )
   })
 })
+
+describe('define-values validation', function () {
+  it('zero values', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define-values () (values))
+        42
+      `),
+      42
+    )
+  })
+
+  it('non-values expression', function () {
+    assert.strictEqual(schemy.evaluate(`(define-values (a) 5)`), "Error: Multiple values required in 'define-values'")
+  })
+
+  it('too few values', function () {
+    assert.strictEqual(
+      schemy.evaluate(`(define-values (a b) (values 1))`),
+      'Error: Values count does not match. Required: 2, got: 1'
+    )
+  })
+
+  it('too many values', function () {
+    assert.strictEqual(
+      schemy.evaluate(`(define-values (a) (values 1 2))`),
+      'Error: Values count does not match. Required: 1, got: 2'
+    )
+  })
+
+  it('improper syntax', function () {
+    assert.strictEqual(
+      schemy.evaluate(`(define-values a (values 1))`),
+      "Error: Improper 'define-values' syntax. Given: (define-values a (values 1))"
+    )
+  })
+
+  it('non-symbol formal', function () {
+    assert.strictEqual(
+      schemy.evaluate(`(define-values (5) (values 1))`),
+      "Error: Improper 'define-values' syntax. Given: (define-values (5) (values 1))"
+    )
+  })
+
+  it('duplicate formal', function () {
+    assert.strictEqual(schemy.evaluate(`(define-values (a a) (values 1 2))`), 'Error: Identifier already defined: a')
+  })
+})

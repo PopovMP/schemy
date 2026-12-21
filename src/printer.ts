@@ -9,7 +9,8 @@ class Printer {
 
     function printClosure(closure: any[]): void {
       texts.push('lambda (')
-      loop(closure[1])
+      if (Array.isArray(closure[1])) loop(closure[1])
+      else texts.push(String(closure[1]))
       texts.push(')')
       loop(closure[2])
     }
@@ -56,6 +57,8 @@ class Printer {
 
     const type: string = typeof input
 
+    if (input === undefined) return 'undefined'
+
     if (input === null) return `'()`
 
     if (type === 'boolean') return input ? '#t' : '#f'
@@ -74,7 +77,7 @@ class Printer {
       return texts.join('')
     }
 
-    return JSON.stringify(input)
+    return JSON.stringify(input) ?? String(input)
   }
 }
 

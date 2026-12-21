@@ -74,3 +74,48 @@ describe('do', function () {
     )
   })
 })
+
+describe('do validation and semantics', function () {
+  it('steps are evaluated simultaneously', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (do ([a 1 b]
+             [b 2 a])
+            ((= a 2) (list a b)))
+      `),
+      [2, 1]
+    )
+  })
+
+  it('inits are evaluated outside the do bindings', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define a 10)
+        (do ([a 1]
+             [b a])
+            ((= a 1) b))
+      `),
+      10
+    )
+  })
+
+  it('requires bindings', function () {
+    assert.strictEqual(schemy.evaluate('(do 5 ((#t) 1))'), "Error: Improper 'do' bindings. Given: 5")
+  })
+
+  it('improper binding', function () {
+    assert.strictEqual(schemy.evaluate('(do ([a]) ((#t) 1))'), "Error: Improper 'do' binding. Given: (a)")
+  })
+
+  it('binding with too many elements', function () {
+    assert.strictEqual(schemy.evaluate('(do ([a 1 2 3]) ((#t) 1))'), "Error: Improper 'do' binding. Given: (a 1 2 3)")
+  })
+
+  it('missing test clause', function () {
+    assert.strictEqual(schemy.evaluate('(do ([a 1]))'), "Error: Improper 'do' syntax. Given: (do ((a 1)))")
+  })
+
+  it('test clause cannot be empty', function () {
+    assert.strictEqual(schemy.evaluate('(do ([a 1]) ())'), "Error: Improper 'do' test clause. Given: ()")
+  })
+})

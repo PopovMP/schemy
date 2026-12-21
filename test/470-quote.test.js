@@ -94,3 +94,17 @@ describe('nested quote abbrev', function () {
     assert.deepStrictEqual(schemy.evaluate(` '(1 '(2 '(3)) 4) `), [1, ['quote', [2, ['quote', [3]]]], 4])
   })
 })
+
+describe('quote validation', function () {
+  it('requires one argument', function () {
+    assert.strictEqual(schemy.evaluate('(quote)'), "Error: 'quote' requires 1 argument. Given: 0")
+  })
+
+  it('rejects extra arguments', function () {
+    assert.strictEqual(schemy.evaluate('(quote a b)'), "Error: 'quote' requires 1 argument. Given: 2")
+  })
+
+  it('quotes empty list', function () {
+    assert.deepStrictEqual(schemy.evaluate('(quote ())'), [])
+  })
+})

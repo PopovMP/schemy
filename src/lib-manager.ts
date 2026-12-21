@@ -67,7 +67,7 @@ class LibManager {
     IoService.get(libUrl, ioService_get_ready)
 
     function ioService_get_ready(libText: string): void {
-      if (typeof libUrl !== 'string' || libUrl.length === 0) throw 'Error: Cannot load library content: ' + libName
+      if (typeof libText !== 'string') throw 'Error: Cannot load library content: ' + libName
 
       const parser: Parser = new Parser()
       const libCode: any[] = parser.parse(libText)

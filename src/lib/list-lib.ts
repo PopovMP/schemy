@@ -144,11 +144,22 @@ class ListLib implements ILib {
     return obj[4]
   }
 
-  // (append list expr)
-  private append(expr: any[], env: any[]): any[] {
-    const [list, item]: [any[], any] = <[any[], any]>this.inter.evalArgs(['list', 'any'], expr, env)
+  // (append list ... last)
+  private append(expr: any[], env: any[]): any {
+    if (expr.length === 1) return []
 
-    return list.length === 0 ? item : list.concat(item)
+    const items: any[] = this.inter.mapExprList(expr.slice(1), env)
+    let result: any = items[0]
+
+    for (let i: number = 1; i < items.length; ++i) {
+      if (!Array.isArray(result))
+        throw `Error: 'append' requires list. Given: ${typeof result} ${Printer.stringify(result)}`
+
+      const item: any = items[i]
+      result = result.length === 0 ? item : result.concat(item)
+    }
+
+    return result
   }
 
   // (length expr)
@@ -167,30 +178,45 @@ class ListLib implements ILib {
 
   // (make-list size fill)
   private makeList(expr: any[], env: any[]): any[] {
-    const [size, fill]: [number, any] = <[number, any]>this.inter.evalArgs(['number', 'scalar'], expr, env)
+    const [size, fill]: [number, any] = <[number, any]>this.inter.evalArgs(['number', 'any'], expr, env)
+
+    if (!Number.isInteger(size) || size < 0)
+      throw `Error: 'make-list' requires a non-negative integer size. Given: ${size}`
 
     return new Array(size).fill(fill)
+  }
+
+  private assertListIndex(form: string, k: number, max: number): void {
+    if (!Number.isInteger(k) || k < 0 || k > max) throw `Error in '${form}': Index out of range: ${k}`
   }
 
   // (list-tail list k)
   private listTail(expr: any[], env: any[]): any[] {
     const [lst, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
 
+    this.assertListIndex('list-tail', k, lst.length)
+
     return lst.slice(k)
   }
 
   // (list-ref list k)
-  private listRef(expr: any[], env: any[]): any[] {
+  private listRef(expr: any[], env: any[]): any {
     const [lst, k]: [any[], number] = <[any[], number]>this.inter.evalArgs(['list', 'number'], expr, env)
+
+    this.assertListIndex('list-ref', k, lst.length - 1)
 
     return lst[k]
   }
 
   // (map proc lst)
   private map(expr: any[], env: any[]): any[] {
-    const proc: any = expr[1]
-    const args: any[] = this.inter.evalCallArgs(expr[2], env)
+    this.inter.assertArity(expr, 2, 0)
 
-    return args.map((item) => this.inter.evalExpr([proc, item], env))
+    const proc: any = expr[1]
+    const args: any = this.inter.evalCallArgs(expr[2], env)
+
+    if (!Array.isArray(args)) throw `Error: 'map' requires a list. Given: ${typeof args} ${Printer.stringify(args)}`
+
+    return args.map((item: any) => this.inter.evalExpr([proc, item], env))
   }
 }

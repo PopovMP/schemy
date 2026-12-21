@@ -44,3 +44,77 @@ describe('scope', function () {
     )
   })
 })
+
+describe('scope and closures', function () {
+  it('let returns a closure with its bindings', function () {
+    assert.strictEqual(schemy.evaluate('((let ([a 1]) (lambda () a)))'), 1)
+  })
+
+  it('let-values returns a closure with its bindings', function () {
+    assert.strictEqual(schemy.evaluate('((let-values ([(a b) (values 2 3)]) (lambda () (+ a b))))'), 5)
+  })
+
+  it('cond returns a closure with its scope', function () {
+    assert.strictEqual(schemy.evaluate('((cond [#t (define a 6) (lambda () a)]))'), 6)
+  })
+
+  it('case returns a closure with its scope', function () {
+    assert.strictEqual(schemy.evaluate('((case 1 ((1) (define a 7) (lambda () a))))'), 7)
+  })
+
+  it('do returns a closure with its bindings', function () {
+    assert.strictEqual(schemy.evaluate('((do ([a 5]) ((= a 5) (lambda () a))))'), 5)
+  })
+
+  it('local procedure shadows a library procedure', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define (car x) 99)
+        (car '(1 2))
+      `),
+      99
+    )
+  })
+
+  it('let binding shadows a library procedure', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (let ([+ (lambda (a b) (* a b))])
+          (+ 3 4))
+      `),
+      12
+    )
+  })
+
+  it('library procedure is restored after the local scope', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (let ([+ (lambda (a b) (* a b))])
+          (+ 3 4))
+        (+ 3 4)
+      `),
+      7
+    )
+  })
+
+  it('variable alias to another closure', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define f (lambda (x) x))
+        (define g 'f)
+        (g 5)
+      `),
+      5
+    )
+  })
+
+  it('self referencing alias throws', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define a 'a)
+        (a)
+      `),
+      'Error: Circular identifier reference: a'
+    )
+  })
+})

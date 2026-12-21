@@ -4,23 +4,23 @@ class Parser {
   private isDelimiter = (ch: string): boolean => ['(', ')', '[', ']', '{', '}', "'", '`', ','].includes(ch)
   private isWhiteSpace = (ch: string): boolean => [' ', '\t', '\r', '\n'].includes(ch)
   private isLineComment = (ch: string): boolean => ch === ';'
-  private isTextNumber = (tx: string): boolean => /^[-+]?\d+(?:\.\d+)*$/.test(tx)
+  private isTextNumber = (tx: string): boolean => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tx)
+
+  // A string token is kept as an object so it cannot be confused with a
+  // regular symbol named "string" or with brackets inside the string value.
+  private isStringToken(token: any): token is { type: 'string'; value: string } {
+    return token !== null && typeof token === 'object' && token.type === 'string'
+  }
 
   public parse(codeText: string): any[] {
-    const fixedText: string = codeText
-      .replace(/λ/g, 'lambda')
-      .replace(/'\([ \t\r\n]*\)/g, "'()")
-      .replace(/\(string[ \t\r\n]*\)/g, '""')
-      .replace(/\\n/g, '\n')
-      .replace(/\\t/g, '\t')
-      .replace(/\\"/g, '""')
-
     const abbrevList: [string, string][] = [
       ["'", 'quote'],
-      ['`', 'quasiquote']
+      ['`', 'quasiquote'],
+      [',@', 'unquote-splicing'],
+      [',', 'unquote']
     ]
 
-    const codeList: any[] = this.tokenize(fixedText)
+    const codeList: any[] = this.tokenize(codeText)
 
     this.checkMatchingParens(codeList)
 
@@ -30,25 +30,58 @@ class Parser {
   }
 
   private expandAbbreviations(codeList: any[], abbrevList: [string, string][]): any[] {
-    if (abbrevList.length === 0) return codeList
+    const abbreviations: Map<string, string> = new Map(abbrevList)
 
-    const abbrev: [string, string] = abbrevList[0]
-    const expandedSymbols: any[] = this.expandSymbolAbbreviation(codeList, abbrev[0], abbrev[1])
-    const expandedLists: any[] = this.expandListAbbreviation(expandedSymbols, abbrev[0], abbrev[1])
+    // Expands one datum starting at index and returns its flat token sequence.
+    const expandDatum = (index: number): [any[], number] => {
+      const token: any = codeList[index]
+      const fullForm: string | undefined = typeof token === 'string' ? abbreviations.get(token) : undefined
 
-    return this.expandAbbreviations(expandedLists, abbrevList.slice(1))
+      if (fullForm !== undefined) {
+        const [inner, nextIndex]: [any[], number] = expandDatum(index + 1)
+        return [['(', fullForm, ...inner, ')'], nextIndex]
+      }
+
+      if (typeof token === 'string' && this.isOpenParen(token)) {
+        const output: any[] = [token]
+        let i: number = index + 1
+
+        while (i < codeList.length) {
+          const nextToken: any = codeList[i]
+
+          if (typeof nextToken === 'string' && this.isCloseParen(nextToken)) {
+            output.push(nextToken)
+            return [output, i + 1]
+          }
+
+          const [expanded, nextIndex]: [any[], number] = expandDatum(i)
+          output.push(...expanded)
+          i = nextIndex
+        }
+
+        return [output, i]
+      }
+
+      return [[token], index + 1]
+    }
+
+    const result: any[] = []
+    let i: number = 0
+
+    while (i < codeList.length) {
+      const [expanded, nextIndex]: [any[], number] = expandDatum(i)
+      result.push(...expanded)
+      i = nextIndex
+    }
+
+    return result
   }
 
   public tokenize(code: string): any[] {
-    const isInFile = (i: number): boolean => i < code.length
-    const isInLine = (i: number): boolean => code[i] !== '\n' && code[i] !== undefined
-    const isOpenRangeComment = (i: number): boolean => code[i] + code[i + 1] === '#|'
-    const isCloseRangeComment = (i: number): boolean => code[i - 1] + code[i] === '|#'
-    const isStringChar = (ch: string): boolean => ch === '"'
-
     const output: any[] = []
+    let lexeme = ''
 
-    const pushLexeme = (lexeme: string): void => {
+    const flushLexeme = (): void => {
       if (lexeme === '') return
 
       const value: string | number | boolean = this.isTextNumber(lexeme)
@@ -57,70 +90,134 @@ class Parser {
           ? true
           : lexeme === '#f'
             ? false
-            : lexeme
+            : lexeme === 'λ'
+              ? 'lambda'
+              : lexeme
 
       output.push(value)
+      lexeme = ''
     }
 
-    for (let i: number = 0, lexeme: string = ''; i < code.length; ++i) {
+    let i = 0
+    while (i < code.length) {
       const ch: string = code[i]
 
-      // Detect a string and bound it in (string str)
-      if (isStringChar(ch)) {
-        const chars: string[] = []
+      // Strings are tokenized as one object token.
+      if (ch === '"') {
+        flushLexeme()
 
-        for (++i; isInFile(i); ++i) {
-          if (isStringChar(code[i])) {
-            if (isStringChar(code[i + 1])) {
+        const chars: string[] = []
+        let closed = false
+        let j = i + 1
+
+        while (j < code.length) {
+          const c: string = code[j]
+
+          if (c === '\\') {
+            const escaped: string | undefined = code[j + 1]
+            if (escaped === undefined) break
+
+            switch (escaped) {
+              case 'n':
+                chars.push('\n')
+                break
+              case 't':
+                chars.push('\t')
+                break
+              case 'r':
+                chars.push('\r')
+                break
+              default:
+                chars.push(escaped)
+            }
+
+            j += 2
+            continue
+          }
+
+          if (c === '"') {
+            // Doubled quotes are the escaped quote character.
+            if (code[j + 1] === '"') {
               chars.push('"')
-              ++i
+              j += 2
               continue
             }
 
+            closed = true
+            ++j
             break
           }
 
-          chars.push(code[i])
+          chars.push(c)
+          ++j
         }
 
-        output.push('(', 'string', chars.join(''), ')')
+        if (!closed) throw 'Unterminated string!'
+
+        output.push({ type: 'string', value: chars.join('') })
+        i = j
         continue
       }
 
       // Eat line comment ; ...
       if (this.isLineComment(ch)) {
-        do ++i
-        while (isInFile(i) && isInLine(i))
+        flushLexeme()
+        while (i < code.length && code[i] !== '\n') ++i
         continue
       }
 
-      // Eat range comment #| ... |#
-      if (isOpenRangeComment(i)) {
-        do ++i
-        while (!isCloseRangeComment(i))
+      // Eat range comment #| ... |# (nested comments are supported).
+      if (ch === '#' && code[i + 1] === '|') {
+        flushLexeme()
+
+        let depth = 1
+        i += 2
+
+        while (i < code.length && depth > 0) {
+          if (code[i] === '#' && code[i + 1] === '|') {
+            ++depth
+            i += 2
+            continue
+          }
+
+          if (code[i] === '|' && code[i + 1] === '#') {
+            --depth
+            i += 2
+            continue
+          }
+
+          ++i
+        }
+
+        if (depth > 0) throw 'Unterminated range comment!'
         continue
       }
 
       if (this.isWhiteSpace(ch)) {
-        pushLexeme(lexeme)
-        lexeme = ''
+        flushLexeme()
+        ++i
+        continue
+      }
+
+      if (ch === ',' && code[i + 1] === '@') {
+        flushLexeme()
+        output.push(',@')
+        i += 2
         continue
       }
 
       if (this.isDelimiter(ch)) {
-        pushLexeme(lexeme)
-        lexeme = ''
+        flushLexeme()
         output.push(ch)
+        ++i
         continue
       }
 
       lexeme += ch
-
-      if (i === code.length - 1) {
-        pushLexeme(lexeme)
-        lexeme = ''
-      }
+      ++i
     }
+
+    flushLexeme()
 
     return output
   }
@@ -172,62 +269,61 @@ class Parser {
   }
 
   public nest(input: any[]): any[] {
-    let i: number = -1
+    const root: any[] = []
+    const stack: any[][] = [root]
 
-    function pass(list: any[]): any[] {
-      if (++i === input.length) return list
-
-      const curr: string = input[i]
-      const prev: string = input[i - 1]
-
-      if (['{', '[', '('].includes(curr) && prev !== 'string') return list.concat([pass([])]).concat(pass([]))
-
-      if ([')', ']', '}'].includes(curr)) {
-        if ((prev === 'string' && input[i - 2] !== '(') || prev !== 'string') return list
+    for (const token of input) {
+      if (this.isStringToken(token)) {
+        stack[stack.length - 1].push(['string', token.value])
+        continue
       }
 
-      return pass(list.concat(curr))
+      if (typeof token === 'string' && this.isOpenParen(token)) {
+        const list: any[] = []
+        stack[stack.length - 1].push(list)
+        stack.push(list)
+        continue
+      }
+
+      if (typeof token === 'string' && this.isCloseParen(token)) {
+        stack.pop()
+        continue
+      }
+
+      stack[stack.length - 1].push(token)
     }
 
-    return pass([])
+    return root
   }
 
   public checkMatchingParens(codeList: any[]): void {
-    let curly: number = 0
-    let square: number = 0
-    let round: number = 0
+    const matchingClose: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
+    const braceName: Record<string, string> = {
+      '(': 'round',
+      ')': 'round',
+      '[': 'square',
+      ']': 'square',
+      '{': 'curly',
+      '}': 'curly'
+    }
+    const stack: string[] = []
 
-    for (let i: number = 0; i < codeList.length; ++i) {
-      // Eat string
-      if (codeList[i - 1] === '(' && codeList[i] === 'string') i += 2
+    for (const token of codeList) {
+      if (typeof token !== 'string') continue
 
-      switch (codeList[i]) {
-        case '(':
-          ++round
-          break
-        case '[':
-          ++square
-          break
-        case '{':
-          ++curly
-          break
-        case ')':
-          --round
-          break
-        case ']':
-          --square
-          break
-        case '}':
-          --curly
-          break
+      if (this.isOpenParen(token)) {
+        stack.push(token)
+        continue
       }
+
+      if (!this.isCloseParen(token)) continue
+
+      const open: string | undefined = stack.pop()
+
+      if (open === undefined || matchingClose[open] !== token) throw `Non-matching ${braceName[token]} braces!`
     }
 
-    if (curly !== 0) throw 'Non-matching curly braces!'
-
-    if (square !== 0) throw 'Non-matching square braces!'
-
-    if (round !== 0) throw 'Non-matching round braces!'
+    if (stack.length > 0) throw `Non-matching ${braceName[stack[stack.length - 1]]} braces!`
   }
 }
 

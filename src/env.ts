@@ -44,9 +44,15 @@ class Env {
   }
 
   public static has(symbol: string, env: any[], libs: any[]): boolean {
-    for (let i: number = env.length - 1; i > -1; --i) if (symbol === env[i][0]) return true
+    if (Env.hasLocal(symbol, env)) return true
 
     for (const lib of libs) if (lib.builtinHash[symbol]) return true
+
+    return false
+  }
+
+  public static hasLocal(symbol: string, env: any[]): boolean {
+    for (let i: number = env.length - 1; i > -1; --i) if (symbol === env[i][0]) return true
 
     return false
   }

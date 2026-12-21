@@ -301,3 +301,19 @@ describe('apply', function () {
     )
   })
 })
+
+describe('apply validation', function () {
+  it('requires two arguments', function () {
+    assert.strictEqual(easl.evaluate('(apply +)'), "Error: 'apply' requires 2 arguments. Given: 1 argument")
+    assert.strictEqual(easl.evaluate("(apply + '(1) '(2))"), "Error: 'apply' requires 2 arguments. Given: 3 arguments")
+  })
+
+  it('requires a list of arguments', function () {
+    assert.strictEqual(easl.evaluate('(apply + 5)'), "Error: 'apply' requires a list of arguments. Given: number 5")
+  })
+
+  it('apply a computed procedure', function () {
+    assert.strictEqual(easl.evaluate("(apply (if #t + -) '(2 3))"), 5)
+    assert.strictEqual(easl.evaluate("(apply (if #f + -) '(2 3))"), -1)
+  })
+})

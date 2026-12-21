@@ -55,3 +55,11 @@ describe('if', function () {
     assert.strictEqual(schemy.evaluate('(define a (if #f 1))'), 'Error: Cannot set unspecified value to identifier: a.')
   })
 })
+
+describe('if validation', function () {
+  it('requires two or three arguments', function () {
+    assert.strictEqual(schemy.evaluate('(if)'), "Error: 'if' requires 2 or 3 arguments. Given: 0 arguments")
+    assert.strictEqual(schemy.evaluate('(if #t)'), "Error: 'if' requires 2 or 3 arguments. Given: 1 argument")
+    assert.strictEqual(schemy.evaluate('(if #t 1 2 3)'), "Error: 'if' requires 2 or 3 arguments. Given: 4 arguments")
+  })
+})

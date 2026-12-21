@@ -105,3 +105,66 @@ describe('lambda', function () {
     assert.strictEqual(schemy.evaluate('((((lambda () (lambda () +)))) 2 3)'), 5)
   })
 })
+
+describe('lambda parameter validation', function () {
+  it('catch all args with no arguments', function () {
+    assert.deepStrictEqual(schemy.evaluate('((lambda a a))'), [])
+  })
+
+  it('define catch all args with no arguments', function () {
+    assert.deepStrictEqual(
+      schemy.evaluate(`
+        (define (f . a) a)
+        (f)
+      `),
+      []
+    )
+  })
+
+  it('dot as first param', function () {
+    assert.strictEqual(schemy.evaluate('((lambda (. a) 1) 1)'), 'Error: Unexpected dot (.) as a first param in lambda.')
+  })
+
+  it('dot as last param', function () {
+    assert.strictEqual(schemy.evaluate('((lambda (a .) a) 1)'), 'Error: Unexpected dot (.) as a last param in lambda.')
+  })
+
+  it('param after rest param', function () {
+    assert.strictEqual(
+      schemy.evaluate('((lambda (a . b c) b) 1 2 3)'),
+      'Error: Unexpected param after the rest param in proc lambda.'
+    )
+  })
+
+  it('non-symbol param', function () {
+    assert.strictEqual(
+      schemy.evaluate('((lambda (5) 5) 1)'),
+      'Error: Improper parameter list of proc lambda. Given: (5)'
+    )
+  })
+
+  it('duplicate param', function () {
+    assert.strictEqual(schemy.evaluate('((lambda (a a) a) 1 2)'), 'Error: Identifier already defined: a')
+  })
+
+  it('too few arguments', function () {
+    assert.strictEqual(
+      schemy.evaluate('((lambda (a b) a) 1)'),
+      'Error: Wrong count of arguments of proc lambda. Required 2 but given: 1'
+    )
+  })
+
+  it('too many arguments', function () {
+    assert.strictEqual(
+      schemy.evaluate('((lambda (a b) a) 1 2 3)'),
+      'Error: Wrong count of arguments of proc lambda. Required 2 but given: 3'
+    )
+  })
+
+  it('rest args require minimum number of arguments', function () {
+    assert.strictEqual(
+      schemy.evaluate('((lambda (a b . rest) rest) 1)'),
+      'Error: Wrong count of arguments of proc lambda. Required min 2 but given: 1'
+    )
+  })
+})

@@ -47,11 +47,14 @@ class Interpreter {
 
   public evalCodeTree(codeTree: any[], options: Options, callback?: (...args: any[]) => any): any {
     this.options = options
+    this.libs.length = 0
     this.libs.push(...LibManager.getBuiltinLibs(options.libs, this))
 
-    if (typeof callback === 'function')
-      LibManager.manageImports(codeTree, () => callback(this.evalExprList(codeTree, [])))
-    else return this.evalExprList(codeTree, [])
+    if (typeof callback === 'function') {
+      LibManager.manageImports(codeTree, (resolvedCodeTree: any[]) => callback(this.evalExprList(resolvedCodeTree, [])))
+    } else {
+      return this.evalExprList(codeTree, [])
+    }
   }
 
   public evalExprList(exprLst: any[], env: any[]): any {
@@ -71,6 +74,8 @@ class Interpreter {
   }
 
   public evalExpr(expr: any | any[], env: any[]): any {
+    if (expr === null) return null
+
     // Types
     switch (typeof expr) {
       case 'number':
@@ -93,6 +98,9 @@ class Interpreter {
     // Special form or a builtin proc
     if (typeof form === 'string') {
       if (this.builtinHash[form]) return this.specialForms[form].call(this, expr, env)
+
+      // A local definition shadows a library procedure with the same name.
+      if (Env.hasLocal(form, env)) return this.evalApplication(expr, env)
 
       for (let i: number = 0; i < this.libs.length; ++i)
         if (this.libs[i].builtinHash[form]) return this.libs[i].libEvalExpr(expr, env)
@@ -137,9 +145,12 @@ class Interpreter {
     return typeof obj !== 'boolean' || obj
   }
 
-  public evalCallArgs(expr: any, env: any[]): any[] {
-    const args: any[] = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env)
+  public evalCallArgs(expr: any, env: any[]): any {
+    const args: any = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env)
 
+    if (!Array.isArray(args)) return args
+
+    // A string item from a quoted list is data, not an identifier lookup.
     for (let i: number = 0; i < args.length; ++i) {
       const arg: any = args[i]
       if (typeof arg === 'string') args[i] = ['string', arg]
@@ -151,16 +162,23 @@ class Interpreter {
   // (proc arg*)
   // ((lambda params expr+) arg*)
   private evalApplication(expr: any[], env: any[]): any {
-    const proc: string | any[] = expr[0]
-    const isNamed: boolean = typeof proc === 'string'
-    const procId: string = isNamed ? (proc as string) : proc[0] === 'lambda' ? 'lambda' : 'expression'
-    const closure: any[] | string = isNamed ? Env.lookup(proc as string, env, this.libs) : this.evalExpr(proc, env)
+    const procExpr: any = expr[0]
+    const procId: string =
+      typeof procExpr === 'string'
+        ? procExpr
+        : Array.isArray(procExpr) && procExpr[0] === 'lambda'
+          ? 'lambda'
+          : 'expression'
 
+    const value: any =
+      typeof procExpr === 'string' ? Env.lookup(procExpr, env, this.libs) : this.evalExpr(procExpr, env)
+    const closure: any = this.resolveAlias(value, env)
+
+    // A builtin procedure is represented by its own symbol name.
     if (typeof closure === 'string' && Env.has(closure, env, this.libs))
-      return this.evalExpr([this.evalExpr(closure, env), ...expr.slice(1)], env)
+      return this.evalExpr([closure, ...expr.slice(1)], env)
 
-    if (!Array.isArray(closure) || closure[0] !== 'closure')
-      throw `Error: Improper function application. Given: ${Printer.stringify(closure)}`
+    if (!this.isClosure(closure)) throw `Error: Improper function application. Given: ${Printer.stringify(closure)}`
 
     const args: any[] = []
     for (let i: number = 1; i < expr.length; ++i) args[i - 1] = this.evalExpr(expr[i], env)
@@ -175,18 +193,16 @@ class Interpreter {
     ])
     const scopeStart: number = closureEnv.length - 1
 
-    // Parameters binding
-    const argsCount: number = args.length
-    const paramsCount: number = Array.isArray(params) ? params.length : -1
+    this.validateParams(params, procId)
 
-    if (paramsCount >= 0) {
-      // Bind args to params
+    const argsCount: number = args.length
+
+    if (Array.isArray(params)) {
+      const paramsCount: number = params.length
       const dotIndex: number = params.indexOf('.')
 
       if (dotIndex >= 0) {
-        if (dotIndex === 0) throw `Error: Unexpected dot (.) as a first param in ${procId}.`
-        else if (dotIndex === params.length) throw `Error: Unexpected dot (.) as a last param in ${procId}.`
-        else if (dotIndex > argsCount)
+        if (dotIndex > argsCount)
           throw `Error: Wrong count of arguments of proc ${procId}. Required min ${dotIndex} but given: ${argsCount}`
       } else if (argsCount !== paramsCount) {
         throw `Error: Wrong count of arguments of proc ${procId}. Required ${paramsCount} but given: ${argsCount}`
@@ -196,21 +212,18 @@ class Interpreter {
         if (params[i] === '.') {
           Env.add(params[i + 1], args.slice(i), 'arg', closureEnv)
           break
-        } else {
-          Env.add(params[i], args[i], 'arg', closureEnv)
         }
+
+        Env.add(params[i], args[i], 'arg', closureEnv)
       }
     } else {
-      // Catch all ars
-      if (argsCount === 0) throw `Error: No arguments given to proc ${procId}.`
-
-      // Bind all arguments to the parameter
+      // Bind all arguments to the catch-all parameter.
       Env.add(params, args, 'arg', closureEnv)
     }
 
     const res: any = this.evalExprList(body, closureEnv)
 
-    if (Array.isArray(res) && res[0] === 'closure') {
+    if (this.isClosure(res)) {
       // Doesn't clean the scope to preserve the closure.
       // Remove only the initial scope tag
       closureEnv.splice(scopeStart, 1)
@@ -221,16 +234,88 @@ class Interpreter {
     return res
   }
 
+  // Values of builtin procedures are represented by their symbol name (a string).
+  // Resolve chained aliases while protecting against self-referencing names.
+  private resolveAlias(closure: any, env: any[]): any {
+    const seen: Set<string> = new Set<string>()
+    let current: any = closure
+
+    while (typeof current === 'string' && Env.has(current, env, this.libs)) {
+      if (seen.has(current)) {
+        if (!Env.hasLocal(current, env)) break
+        throw `Error: Circular identifier reference: ${current}`
+      }
+
+      seen.add(current)
+
+      const value: any = Env.lookup(current, env, this.libs)
+      if (value === current) {
+        // Builtin library names resolve to themselves. A local self-reference is circular.
+        if (Env.hasLocal(current, env)) throw `Error: Circular identifier reference: ${current}`
+        break
+      }
+
+      current = value
+    }
+
+    return current
+  }
+
+  private isClosure(value: any): boolean {
+    return Array.isArray(value) && value[0] === 'closure'
+  }
+
+  // A dotted parameter list has exactly one rest parameter at the end.
+  private validateParams(params: any, procId: string): void {
+    if (typeof params === 'string') return
+
+    if (!Array.isArray(params))
+      throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`
+
+    let dotIndex: number = -1
+
+    for (let i: number = 0; i < params.length; ++i) {
+      if (typeof params[i] !== 'string')
+        throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`
+
+      if (params[i] === '.') {
+        if (dotIndex >= 0) throw `Error: Unexpected dot (.) in proc ${procId}.`
+        dotIndex = i
+      }
+    }
+
+    if (dotIndex >= 0) {
+      if (dotIndex === 0) throw `Error: Unexpected dot (.) as a first param in ${procId}.`
+      if (dotIndex === params.length - 1) throw `Error: Unexpected dot (.) as a last param in ${procId}.`
+      if (dotIndex !== params.length - 2) throw `Error: Unexpected param after the rest param in proc ${procId}.`
+    }
+  }
+
+  // Runs body in a temporary scope and preserves the environment if it returns a closure.
+  private evalInScope(scope: string, env: any[], body: () => any): any {
+    env.push(['#scope', scope])
+    const scopeStart: number = env.length - 1
+
+    const res: any = body()
+
+    if (this.isClosure(res)) env.splice(scopeStart, 1)
+    else Env.clear('#scope', env)
+
+    return res
+  }
+
   // (define name expr)        ; Variable definition
   // (define (name p*) expr+)  ; Procedure definition
   // (define (name . p) expr+) ; Procedure definition - catch all args
   private evalDefine(expr: any[], env: any[]): void {
+    if (expr.length < 2) throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`
+
     if (typeof expr[1] === 'string') {
       // Define variable
       const name: string = expr[1]
       const value: any = this.evalExpr(expr[2], env)
       Env.add(name, value, 'define', env)
-    } else {
+    } else if (Array.isArray(expr[1]) && typeof expr[1][0] === 'string') {
       // Define procedure
       const name: string = expr[1][0]
       const params: any = expr[1][1] === '.' ? expr[1][2] : expr[1].slice(1)
@@ -238,18 +323,24 @@ class Interpreter {
       const lambda: any[] = ['lambda', params, ...body]
       const closure: any = this.evalExpr(lambda, env)
       Env.add(name, closure, 'closure', env)
+    } else {
+      throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`
     }
   }
 
   // (define-values  (v1 v2 ...) (proc-that-produces-values))
   private evalDefineValues(expr: any[], env: any[]): void {
-    const values: any[] = this.evalExpr(expr[2], env)
+    if (expr.length !== 3 || !Array.isArray(expr[1]))
+      throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`
 
-    if (values[0] !== 'values') throw `Error: Multiple values required in 'define-values'`
-    if (values.length - 1 !== expr[1].length)
-      throw `Error: Values count does not match. Required: ${expr[1].length}, got: ${values.length - 1}`
+    const formals: any[] = expr[1]
+    for (const formal of formals)
+      if (typeof formal !== 'string') throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`
 
-    for (let i: number = 0; i < expr[1].length; ++i) Env.add(expr[1][i], values[i + 1], 'define-values', env)
+    const result: any = this.evalExpr(expr[2], env)
+    const values: any[] = this.extractMultipleValues(result, formals.length, 'define-values')
+
+    for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], 'define-values', env)
   }
 
   // (set! name expr) ; Variable assignment
@@ -265,6 +356,8 @@ class Interpreter {
   private evalLambda(expr: any[], env: any[]): any[] {
     if (expr.length < 3) throw `Error: Improper lambda. Given: ${Printer.stringify(expr)}`
 
+    this.validateParams(expr[1], 'lambda')
+
     // (closure params body env)
     return ['closure', expr[1], expr.slice(2), env]
   }
@@ -273,28 +366,25 @@ class Interpreter {
   private evalBegin(expr: any[], env: any[]): any {
     if (expr.length === 1) throw 'Error: Empty begin'
 
-    env.push(['#scope', 'begin'])
-    const scopeStart: number = env.length - 1
-
-    const res: any = expr.length === 2 ? this.evalExpr(expr[1], env) : this.evalExprList(expr.slice(1), env)
-
-    if (Array.isArray(res) && res[0] === 'closure') env.splice(scopeStart, 1)
-    else Env.clear('#scope', env)
-
-    return res
+    return this.evalInScope('begin', env, () => this.evalExprList(expr.slice(1), env))
   }
 
   // (apply symbol (list arg*) | expr)
   private evalApply(expr: any[], env: any[]): any {
+    this.assertArity(expr, 2, 0)
+
     const proc: any = expr[1]
-    const args: any[] = this.evalCallArgs(expr[2], env)
+    const args: any = this.evalCallArgs(expr[2], env)
+
+    if (!Array.isArray(args))
+      throw `Error: 'apply' requires a list of arguments. Given: ${typeof args} ${this.argToStr(args)}`
 
     return this.evalExpr([proc, ...args], env)
   }
 
   // (let ([name value]+) expr+)
   // (let-values ([(name+) (value+)]+) expr+)
-  private evalLet(expr: any[], env: any[]): any[] {
+  private evalLet(expr: any[], env: any[]): any {
     const proc: string = expr[0]
 
     if (expr.length < 3) throw `Error: Improper '${proc}' syntax. Missing body.`
@@ -303,28 +393,25 @@ class Interpreter {
 
     if (!Array.isArray(expr[1])) throw `Error: Improper '${proc}' bindings. Given: ${Printer.stringify(expr[1])}`
 
-    env.push(['#scope', proc])
-    const scopeStart: number = env.length - 1
+    return this.evalInScope(proc, env, () => {
+      if (proc === 'let-values') this.bindLetValues(expr[1], env, 'let-values')
+      else if (proc === 'let*-values') this.bindLetStarValues(expr[1], env, 'let*-values')
+      else this.bindLetVariables(proc, expr[1], env)
 
-    if (proc === 'let-values') this.bindLetValues(expr[1], env)
-    else if (proc === 'let*-values') this.bindLetStarValues(expr[1], env)
-    else this.bindLetVariables(proc, expr[1], env)
-
-    const res: any = expr.length === 3 ? this.evalExpr(expr[2], env) : this.evalExprList(expr.slice(2), env)
-
-    if (Array.isArray(res) && res[0] === 'closure') env.splice(scopeStart, 1)
-    else Env.clear('#scope', env)
-
-    return res
+      return this.evalExprList(expr.slice(2), env)
+    })
   }
 
   // (let name ([var value]+) expr+)
   private evalNamedLet(expr: any[], env: any[]): any {
     if (expr.length < 4) throw "Error: Improper named 'let' syntax. Missing body."
 
-    const name: any[] = expr[1]
-    const vars: any[] = expr[2].map((binding: [string, any]): string => binding[0])
-    const values: any[] = expr[2].map((binding: [string, any]): any => binding[1])
+    const name: string = expr[1]
+    const bindings: [string, any][] = expr[2].map((binding: any): [string, any] =>
+      this.parseVariableBinding(binding, 'let')
+    )
+    const vars: string[] = bindings.map((binding: [string, any]): string => binding[0])
+    const values: any[] = bindings.map((binding: [string, any]): any => binding[1])
     const body: any[] = expr.slice(3)
 
     const begin = ['begin', ['define', name, ['lambda', [...vars], ...body]], [name, ...values]]
@@ -332,163 +419,194 @@ class Interpreter {
     return this.evalBegin(begin, env)
   }
 
-  private bindLetVariables(form: string, bindings: [string, any][], env: any[]): void {
+  private parseVariableBinding(binding: any, form: string): [string, any] {
+    if (!Array.isArray(binding) || binding.length !== 2 || typeof binding[0] !== 'string')
+      throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+
+    return binding as [string, any]
+  }
+
+  private bindLetVariables(form: string, bindings: any[], env: any[]): void {
+    const parsedBindings: [string, any][] = bindings.map((binding: any): [string, any] =>
+      this.parseVariableBinding(binding, form)
+    )
+
     switch (form) {
       case 'let': {
-        const values: any[] = bindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
+        const values: any[] = parsedBindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
 
-        for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], values[i], form, env)
+        for (let i: number = 0; i < parsedBindings.length; ++i) Env.add(parsedBindings[i][0], values[i], form, env)
 
         break
       }
 
       case 'let*': {
-        for (let i: number = 0; i < bindings.length; ++i)
-          Env.add(bindings[i][0], this.evalExpr(bindings[i][1], env), form, env)
+        for (const binding of parsedBindings) Env.add(binding[0], this.evalExpr(binding[1], env), form, env)
 
         break
       }
 
       case 'letrec': {
-        for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], null, form, env)
+        for (const binding of parsedBindings) Env.add(binding[0], null, form, env)
 
-        const values: any[] = bindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
+        const values: any[] = parsedBindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
 
-        for (let i: number = 0; i < bindings.length; ++i) Env.set(bindings[i][0], values[i], form, env)
+        for (let i: number = 0; i < parsedBindings.length; ++i) Env.set(parsedBindings[i][0], values[i], form, env)
 
         break
       }
 
       case 'letrec*': {
-        for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], null, form, env)
+        for (const binding of parsedBindings) Env.add(binding[0], null, form, env)
 
-        for (let i: number = 0; i < bindings.length; ++i)
-          Env.set(bindings[i][0], this.evalExpr(bindings[i][1], env), form, env)
+        for (const binding of parsedBindings) Env.set(binding[0], this.evalExpr(binding[1], env), form, env)
 
         break
       }
     }
   }
 
+  private parseValuesBinding(binding: any, form: string): [string[], any] {
+    if (!Array.isArray(binding) || binding.length !== 2 || !Array.isArray(binding[0]))
+      throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+
+    const formals: any[] = binding[0]
+    for (const formal of formals)
+      if (typeof formal !== 'string') throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+
+    return [formals as string[], binding[1]]
+  }
+
+  private extractMultipleValues(result: any, count: number, form: string): any[] {
+    if (!Array.isArray(result) || result[0] !== 'values') throw `Error: Multiple values required in '${form}'`
+
+    if (result.length - 1 !== count)
+      throw `Error: Values count does not match. Required: ${count}, got: ${result.length - 1}`
+
+    return result
+  }
+
   // (let-values ([(name+) (value+)]+) expr+)
-  private bindLetValues(bindings: [string[], any[]][], env: any[]): void {
-    for (let i: number = 0; i < bindings.length; ++i) {
-      const bindLine: [string[], any[]] = bindings[i]
-      const formals: string[] = bindLine[0]
-      const values: any[] = this.evalExpr(bindLine[1], env)
+  // All value expressions are evaluated in the outer environment before binding.
+  private bindLetValues(bindings: any[], env: any[], form: string): void {
+    const parsed: [string[], any][] = bindings.map((binding: any): [string[], any] =>
+      this.parseValuesBinding(binding, form)
+    )
 
-      if (values[0] !== 'values') throw `Error: Multiple values required in 'let-values'`
-      if (values.length - 1 !== formals.length)
-        throw `Error: Values count does not match. Required: ${formals.length}, got: ${values.length - 1}`
+    const evaluated: [string[], any[]][] = parsed.map(([formals, valueExpr]): [string[], any[]] => {
+      const result: any = this.evalExpr(valueExpr, env)
+      return [formals, this.extractMultipleValues(result, formals.length, form)]
+    })
 
-      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], 'let-values', env)
-    }
+    for (const [formals, values] of evaluated)
+      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], form, env)
   }
 
   // (let*-values ([(name+) (value+)]+) expr+)
-  private bindLetStarValues(bindings: [string[], any[]][], env: any[]): void {
-    for (let i: number = 0; i < bindings.length; ++i) {
-      const bindLine: [string[], any[]] = bindings[i]
-      const formals: string[] = bindLine[0]
-      const values: any[] = this.evalExpr(bindLine[1], env)
+  // Each binding is visible to the following value expressions.
+  private bindLetStarValues(bindings: any[], env: any[], form: string): void {
+    for (const binding of bindings) {
+      const [formals, valueExpr]: [string[], any] = this.parseValuesBinding(binding, form)
+      const result: any = this.evalExpr(valueExpr, env)
+      const values: any[] = this.extractMultipleValues(result, formals.length, form)
 
-      if (values[0] !== 'values') throw `Error: Multiple values required in 'let*-values'`
-      if (values.length - 1 !== formals.length)
-        throw `Error: Values count does not match. Required: ${formals.length}, got: ${values.length - 1}`
-
-      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], 'let*-values', env)
+      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], form, env)
     }
   }
 
   // (do ([name init step]+) (test res) expr+)
-  private evalDo(expr: any[], env: any[]): any[] {
-    env.push(['#scope', 'do'])
+  private evalDo(expr: any[], env: any[]): any {
+    if (expr.length < 3) throw `Error: Improper 'do' syntax. Given: ${Printer.stringify(expr)}`
+    if (!Array.isArray(expr[1])) throw `Error: Improper 'do' bindings. Given: ${Printer.stringify(expr[1])}`
+    if (!Array.isArray(expr[2]) || expr[2].length === 0)
+      throw `Error: Improper 'do' test clause. Given: ${Printer.stringify(expr[2])}`
 
-    const bindings: [string, any, any][] = expr[1]
+    const bindings: [string, any, any?][] = expr[1].map((binding: any): [string, any, any?] => {
+      if (!Array.isArray(binding) || binding.length < 2 || binding.length > 3 || typeof binding[0] !== 'string')
+        throw `Error: Improper 'do' binding. Given: ${Printer.stringify(binding)}`
 
-    // Eval inits
-    const inits: any[] = bindings.map((binding: [string, any, any]): any => this.evalExpr(binding[1], env))
-    for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], inits[i], 'init', env)
+      return binding as [string, any, any?]
+    })
 
-    while (!this.isTrue(this.evalExpr(expr[2][0], env))) {
-      // Eval body
-      if (expr.length === 4) this.evalExpr(expr[3], env)
-      else if (expr.length > 4) this.evalExprList(expr.slice(3), env)
+    return this.evalInScope('do', env, () => {
+      // Evaluate initial values outside of the new bindings.
+      const inits: any[] = bindings.map((binding: [string, any, any?]): any => this.evalExpr(binding[1], env))
+      for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], inits[i], 'init', env)
 
-      // Eval steps
-      const stepValues = []
-      for (const binding of bindings) {
-        if (binding.length === 3) stepValues.push(this.evalExpr(binding[2], env))
+      while (!this.isTrue(this.evalExpr(expr[2][0], env))) {
+        // Eval body
+        if (expr.length > 3) this.evalExprList(expr.slice(3), env)
+
+        // Eval steps simultaneously before setting any variable.
+        const stepValues: any[] = []
+        for (const binding of bindings) {
+          if (binding.length === 3) stepValues.push(this.evalExpr(binding[2], env))
+        }
+
+        let stepIndex: number = 0
+        for (const binding of bindings) {
+          if (binding.length === 3) Env.set(binding[0], stepValues[stepIndex++], 'step', env)
+        }
       }
-      for (const binding of bindings) {
-        if (binding.length === 3) Env.set(binding[0], stepValues.shift(), 'step', env)
-      }
-    }
 
-    const res = expr[2].length === 2 ? this.evalExpr(expr[2][1], env) : this.evalExprList(expr[2].slice(1), env)
-
-    Env.clear('#scope', env)
-
-    return res
+      const resultExprs: any[] = expr[2].slice(1)
+      if (resultExprs.length === 0) return undefined
+      return resultExprs.length === 1 ? this.evalExpr(resultExprs[0], env) : this.evalExprList(resultExprs, env)
+    })
   }
 
   // (and)            => true
   // (and expr)       => expr
   // (and expr expr+) => the first faulty or the last one
   private evalAnd(expr: any[], env: any[]): any {
-    if (expr.length === 1) return true
+    let result: any = true
 
-    const val = this.evalExpr(expr[1], env)
+    for (let i: number = 1; i < expr.length; ++i) {
+      result = this.evalExpr(expr[i], env)
 
-    switch (expr.length) {
-      case 2:
-        return val
-      case 3:
-        return this.isTrue(val) ? this.evalExpr(expr[2], env) : val
-      default:
-        return this.isTrue(val) ? this.evalAnd(expr.slice(1), env) : val
+      if (!this.isTrue(result)) return result
     }
+
+    return result
   }
 
   // (or)            => false
   // (or expr)       => expr
   // (or expr expr+) => the first truthy or the last one
   private evalOr(expr: any[], env: any[]): any {
-    if (expr.length === 1) return false
+    let result: any = false
 
-    const val = this.evalExpr(expr[1], env)
+    for (let i: number = 1; i < expr.length; ++i) {
+      result = this.evalExpr(expr[i], env)
 
-    switch (expr.length) {
-      case 2:
-        return val
-      case 3:
-        return this.isTrue(val) ? val : this.evalExpr(expr[2], env)
-      default:
-        return this.isTrue(val) ? val : this.evalOr(expr.slice(1), env)
+      if (this.isTrue(result)) return result
     }
+
+    return result
   }
 
   // (if test then else)
   // (if test then)
   private evalIf(expr: any[], env: any[]): any {
+    if (expr.length < 3 || expr.length > 4) {
+      const given: number = expr.length - 1
+      const givenText: string = given === 1 ? '1 argument' : `${given} arguments`
+      throw `Error: 'if' requires 2 or 3 arguments. Given: ${givenText}`
+    }
+
     return this.isTrue(this.evalExpr(expr[1], env)) ? this.evalExpr(expr[2], env) : this.evalExpr(expr[3], env)
   }
 
   // (unless test-expr
   //         expr+)
-  private evalUnless(expr: any[], env: any[]): void {
+  private evalUnless(expr: any[], env: any[]): any {
     if (expr.length === 1) throw "Error: Empty 'unless'"
 
     if (expr.length === 2) throw "Error: Empty 'unless' body"
 
-    if (this.isTrue(this.evalExpr(expr[1], env))) return
+    if (this.isTrue(this.evalExpr(expr[1], env))) return undefined
 
-    env.push(['#scope', 'unless'])
-
-    if (expr.length === 3) this.evalExpr(expr[2], env)
-    else this.evalExprList(expr.slice(2), env)
-
-    Env.clear('#scope', env)
+    return this.evalInScope('unless', env, () => this.evalExprList(expr.slice(2), env))
   }
 
   // (values expr1 expr2 ...)
@@ -498,19 +616,14 @@ class Interpreter {
 
   // (when test-expr
   //       expr+)
-  private evalWhen(expr: any[], env: any[]): void {
+  private evalWhen(expr: any[], env: any[]): any {
     if (expr.length === 1) throw "Error: Empty 'when'"
 
     if (expr.length === 2) throw "Error: Empty 'when' body"
 
-    if (!this.isTrue(this.evalExpr(expr[1], env))) return
+    if (!this.isTrue(this.evalExpr(expr[1], env))) return undefined
 
-    env.push(['#scope', 'when'])
-
-    if (expr.length === 3) this.evalExpr(expr[2], env)
-    else this.evalExprList(expr.slice(2), env)
-
-    Env.clear('#scope', env)
+    return this.evalInScope('when', env, () => this.evalExprList(expr.slice(2), env))
   }
 
   // (cond
@@ -519,19 +632,19 @@ class Interpreter {
   //     [else expr+])
   private evalCond(expr: any, env: any[]): any {
     const clauses: any[] = expr.slice(1)
-    env.push(['#scope', 'cond'])
 
-    for (const clause of clauses) {
-      if (clause[0] === 'else' || this.isTrue(this.evalExpr(clause[0], env))) {
-        const res = clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+    return this.evalInScope('cond', env, () => {
+      for (const clause of clauses) {
+        if (!Array.isArray(clause) || clause.length === 0)
+          throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`
 
-        Env.clear('#scope', env)
-
-        return res
+        if (clause[0] === 'else' || this.isTrue(this.evalExpr(clause[0], env))) {
+          return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+        }
       }
-    }
 
-    Env.clear('#scope', env)
+      return undefined
+    })
   }
 
   // (case expr
@@ -542,25 +655,26 @@ class Interpreter {
     const key: any = this.evalExpr(expr[1], env)
     const clauses: any[] = expr.slice(2)
 
-    for (const clause of clauses) {
-      const datum: any[] | string = clause[0]
-      if (!Array.isArray(datum) && datum !== 'else')
-        throw `Error: 'case' requires datum to be in a list. Given: ${Printer.stringify(datum)}`
-      if (clause.length <= 1) throw `Error: 'case' requires a clause with one or more expressions.`
+    return this.evalInScope('case', env, () => {
+      for (const clause of clauses) {
+        if (!Array.isArray(clause) || clause.length === 0)
+          throw `Error: Improper 'case' clause. Given: ${Printer.stringify(clause)}`
 
-      const isMatch: boolean =
-        datum === 'else' || datum.some((e: any | any[]) => e === key || (e[0] === 'string' && e[1] === key))
+        const datum: any[] | string = clause[0]
+        if (!Array.isArray(datum) && datum !== 'else')
+          throw `Error: 'case' requires datum to be in a list. Given: ${Printer.stringify(datum)}`
+        if (clause.length <= 1) throw `Error: 'case' requires a clause with one or more expressions.`
 
-      if (!isMatch) continue
+        const isMatch: boolean =
+          datum === 'else' || datum.some((e: any | any[]) => e === key || (e[0] === 'string' && e[1] === key))
 
-      env.push(['#scope', 'case'])
+        if (!isMatch) continue
 
-      const res = clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+        return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+      }
 
-      Env.clear('#scope', env)
-
-      return res
-    }
+      return undefined
+    })
   }
 
   // (display expr)
@@ -588,32 +702,73 @@ class Interpreter {
   private evalQuasiquote(expr: any[], env: any[]): any {
     if (expr.length !== 2) throw `Error: 'quasiquote' requires 1 argument. Given: ${expr.length - 1}`
 
-    const isUnquote = (obj: any): boolean => obj === ','
-    const isUnquoteSplicing = (obj: any): boolean => obj === '@'
+    return this.quasiquoteEval(expr[1], env, 1)
+  }
 
-    const datum: any = expr[1]
-    const output: any[] = []
+  private quasiquoteEval(datum: any, env: any[], depth: number): any {
+    if (!Array.isArray(datum)) return datum
 
-    for (let i: number = 0; i < datum.length; ++i) {
-      if (i > 0 && isUnquote(datum[i - 1])) output.push(this.evalExpr(datum[i], env))
-      else if (i > 0 && isUnquoteSplicing(datum[i - 1])) output.push(...this.evalExpr(datum[i], env))
-      else if (!isUnquote(datum[i]) && !isUnquoteSplicing(datum[i])) output.push(datum[i])
+    if (datum.length === 2) {
+      if (datum[0] === 'unquote') {
+        if (depth === 1) return this.evalExpr(datum[1], env)
+        return ['unquote', this.quasiquoteEval(datum[1], env, depth - 1)]
+      }
+
+      if (datum[0] === 'unquote-splicing') {
+        if (depth === 1) throw "Error: 'unquote-splicing' requires a list context."
+
+        return ['unquote-splicing', this.quasiquoteEval(datum[1], env, depth - 1)]
+      }
+
+      if (datum[0] === 'quasiquote') return ['quasiquote', this.quasiquoteEval(datum[1], env, depth + 1)]
     }
 
-    return output
+    const result: any[] = []
+
+    for (const element of datum) {
+      if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote') {
+        result.push(this.evalExpr(element[1], env))
+        continue
+      }
+
+      if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote-splicing') {
+        const value: any = this.evalExpr(element[1], env)
+        if (!Array.isArray(value))
+          throw `Error: 'unquote-splicing' requires a list. Given: ${typeof value} ${Printer.stringify(value)}`
+
+        result.push(...value)
+        continue
+      }
+
+      result.push(this.quasiquoteEval(element, env, depth))
+    }
+
+    return result
   }
 
   // (format pattern args...)
   // (format #t pattern args...)
   private evalFormat(expr: any[], env: any[]): string | undefined {
+    if (expr.length < 2) throw "Error: 'format' requires a pattern."
+
     const form: any[] = this.mapExprList(expr.slice(1), env)
     const isPrint: boolean = typeof form[0] === 'boolean' && form[0]
-    const pattern: string = typeof form[0] === 'string' ? form[0] : form[1]
-    const args: string[] = form.slice(typeof form[0] === 'string' ? 1 : 2).map(Printer.stringify)
+    const patternIndex: number = typeof form[0] === 'string' ? 0 : 1
+    const pattern: any = form[patternIndex]
+
+    if (pattern === undefined) throw "Error: 'format' requires a pattern."
+    if (typeof pattern !== 'string')
+      throw `Error: 'format' requires a string pattern. Given: ${typeof pattern} ${this.argToStr(pattern)}`
+
+    const args: string[] = form.slice(patternIndex + 1).map(Printer.stringify)
 
     // TODO implement different placeholders
     let index: number = 0
-    const text: string = pattern.replace(/~./g, (_: string): string => args[index++])
+    const text: string = pattern.replace(/~./g, (_: string): string => {
+      if (index >= args.length) throw `Error: 'format' has not enough arguments for the pattern.`
+
+      return args[index++]
+    })
 
     if (!isPrint) return text
 
@@ -637,6 +792,8 @@ class Interpreter {
 
   // (raise expr)
   private evalRaise(expr: any[], env: any): void {
+    if (expr.length !== 2) throw `Error: 'raise' requires 1 argument. Given: ${expr.length - 1}`
+
     throw this.evalExpr(expr[1], env)
   }
 
@@ -648,7 +805,7 @@ class Interpreter {
   }
 
   // (eval src)
-  private evalEval(expr: any[], env: any[]): any[] {
+  private evalEval(expr: any[], env: any[]): any {
     const [obj]: [any] = <[any]>this.evalArgs(['any'], expr, env)
 
     return this.evalCodeTree(obj, this.options)
@@ -658,7 +815,7 @@ class Interpreter {
     this.options.printer(`Expression:\n${Printer.stringify(expr)}\n`)
   }
 
-  private assertArity(expr: any[], argsCount: number, optionalCount: number): void {
+  public assertArity(expr: any[], argsCount: number, optionalCount: number): void {
     const argText = (count: number): string => (count === 1 ? '1 argument' : count + ' arguments')
 
     if (optionalCount === 0 && expr.length !== argsCount + 1)

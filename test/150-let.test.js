@@ -193,3 +193,37 @@ describe('named let', function () {
     )
   })
 })
+
+describe('let validation', function () {
+  it('improper bindings', function () {
+    assert.strictEqual(schemy.evaluate('(let a 5)'), "Error: Improper 'let' bindings. Given: a")
+  })
+
+  it('binding without value', function () {
+    assert.strictEqual(schemy.evaluate('(let ([a]) a)'), "Error: Improper 'let' binding. Given: (a)")
+  })
+
+  it('non-symbol binding name', function () {
+    assert.strictEqual(schemy.evaluate('(let ([5 1]) 5)'), "Error: Improper 'let' binding. Given: (5 1)")
+  })
+
+  it('missing body', function () {
+    assert.strictEqual(schemy.evaluate('(let ([a 1]))'), "Error: Improper 'let' syntax. Missing body.")
+  })
+
+  it('let* improper binding', function () {
+    assert.strictEqual(schemy.evaluate('(let* ([a]) a)'), "Error: Improper 'let*' binding. Given: (a)")
+  })
+
+  it('letrec improper binding', function () {
+    assert.strictEqual(schemy.evaluate('(letrec ([a]) a)'), "Error: Improper 'letrec' binding. Given: (a)")
+  })
+
+  it('named let missing body', function () {
+    assert.strictEqual(schemy.evaluate('(let loop ([a 1]))'), "Error: Improper named 'let' syntax. Missing body.")
+  })
+
+  it('named let improper binding', function () {
+    assert.strictEqual(schemy.evaluate('(let loop ([a]) a)'), "Error: Improper 'let' binding. Given: (a)")
+  })
+})
