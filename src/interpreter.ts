@@ -77,15 +77,11 @@ class Interpreter {
   public evalExpr(expr: any | any[], env: any[]): any {
     if (expr === null) return null
 
-    // Types
-    switch (typeof expr) {
-      case 'number':
-      case 'boolean':
-      case 'undefined':
-        return expr
-      case 'string':
-        return Env.lookup(expr, env, this.libs)
-    }
+    if (isLiteralExpr(expr)) return expr.value
+
+    if (isSymbol(expr)) return Env.lookup(expr, env, this.libs)
+
+    if (!Array.isArray(expr)) return expr
 
     if (this.isDebug) {
       this.isDebug = false
@@ -97,14 +93,16 @@ class Interpreter {
     if (form === undefined) throw 'Error: Improper function application. Probably: ()'
 
     // Special form or a builtin proc
-    if (typeof form === 'string') {
-      if (this.builtinHash[form]) return this.specialForms[form].call(this, expr, env)
+    if (isSymbol(form)) {
+      const name: string = form.name
+
+      if (this.builtinHash[name]) return this.specialForms[name].call(this, expr, env)
 
       // A local definition shadows a library procedure with the same name.
       if (Env.hasLocal(form, env)) return this.evalApplication(expr, env)
 
       for (let i: number = 0; i < this.libs.length; ++i)
-        if (this.libs[i].builtinHash[form]) return this.libs[i].libEvalExpr(expr, env)
+        if (this.libs[i].builtinHash[name]) return this.libs[i].libEvalExpr(expr, env)
     }
 
     // User proc
@@ -135,8 +133,20 @@ class Interpreter {
         return true
       case 'list':
         return Array.isArray(arg)
+      case 'string':
+        return typeof arg === 'string'
+      case 'symbol':
+        return isSymbol(arg)
+      case 'char':
+        return isChar(arg)
+      case 'number':
+        return typeof arg === 'number'
+      case 'boolean':
+        return typeof arg === 'boolean'
+      case 'procedure':
+        return this.isProcedure(arg)
       case 'scalar':
-        return ['string', 'number'].includes(typeof arg)
+        return ['string', 'number'].includes(typeof arg) || isChar(arg) || isSymbol(arg)
       default:
         return typeof arg === argType
     }
@@ -148,66 +158,50 @@ class Interpreter {
 
   // Wrap a runtime value into an expression that evaluates back to the same value.
   public literalExpr(value: any): any {
-    if (typeof value === 'string') return ['string', value]
-    if (Array.isArray(value) && value[0] === 'string' && value.length === 2 && typeof value[1] === 'string')
-      return value
-    if (Array.isArray(value)) return ['quote', value]
-    return value
+    return new LiteralExpr(value)
   }
 
-  public isProcedure(value: any, env: any[]): boolean {
-    if (this.isClosure(value)) return true
-
-    return typeof value === 'string' && Env.has(value, env, this.libs)
+  public isProcedure(value: any): boolean {
+    return isClosure(value) || isBuiltinProc(value)
   }
 
-  public evalCallArgs(expr: any, env: any[]): any {
-    const args: any = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env)
+  private getProcId(procExpr: any): string {
+    if (isSymbol(procExpr)) return procExpr.name
+    if (Array.isArray(procExpr) && isSymbolNamed(procExpr[0], 'lambda')) return 'lambda'
 
-    if (!Array.isArray(args)) return args
-
-    // A string item from a quoted list is data, not an identifier lookup.
-    for (let i: number = 0; i < args.length; ++i) {
-      const arg: any = args[i]
-      if (typeof arg === 'string') args[i] = ['string', arg]
-    }
-
-    return args
+    return 'expression'
   }
 
   // (proc arg*)
   // ((lambda params expr+) arg*)
   private evalApplication(expr: any[], env: any[]): any {
     const procExpr: any = expr[0]
-    const procId: string =
-      typeof procExpr === 'string'
-        ? procExpr
-        : Array.isArray(procExpr) && procExpr[0] === 'lambda'
-          ? 'lambda'
-          : 'expression'
+    const procId: string = this.getProcId(procExpr)
 
-    const value: any =
-      typeof procExpr === 'string' ? Env.lookup(procExpr, env, this.libs) : this.evalExpr(procExpr, env)
-    const closure: any = this.resolveAlias(value, env)
+    const value: any = isSymbol(procExpr) ? Env.lookup(procExpr, env, this.libs) : this.evalExpr(procExpr, env)
 
-    // A builtin procedure is represented by its own symbol name.
-    if (typeof closure === 'string' && Env.has(closure, env, this.libs))
-      return this.evalExpr([closure, ...expr.slice(1)], env)
+    if (isBuiltinProc(value)) {
+      const name: string = value.name
+      const callExpr: any[] = [SchemeSymbol.intern(name), ...expr.slice(1)]
 
-    if (!this.isClosure(closure)) throw `Error: Improper function application. Given: ${Printer.stringify(closure)}`
+      for (const lib of this.libs) if (lib.builtinHash[name]) return lib.libEvalExpr(callExpr, env)
+
+      throw `Error: Unbound identifier: ${name}`
+    }
+
+    if (!isClosure(value)) throw `Error: Improper function application. Given: ${Printer.write(value)}`
 
     const args: any[] = []
     for (let i: number = 1; i < expr.length; ++i) args[i - 1] = this.evalExpr(expr[i], env)
 
-    // (closure params body env)
-    const params: any = closure[1]
-    const body: any[] = closure[2]
-    const closureEnv: any[] = closure[3].concat([
-      ['#scope', procId],
-      ['#args', args],
-      ['#name', procId]
+    const params: any = value.params
+    const body: any[] = value.body
+    const closureEnv: any[] = value.env.concat([
+      [Env.SCOPE_TAG, procId],
+      [SchemeSymbol.intern('#args'), args],
+      [SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId)]
     ])
-    const scopeStart: number = closureEnv.length - 1
+    const scopeStart: number = closureEnv.length - 3
 
     this.validateParams(params, procId)
 
@@ -215,7 +209,7 @@ class Interpreter {
 
     if (Array.isArray(params)) {
       const paramsCount: number = params.length
-      const dotIndex: number = params.indexOf('.')
+      const dotIndex: number = params.findIndex((param: any): boolean => isSymbolNamed(param, '.'))
 
       if (dotIndex >= 0) {
         if (dotIndex > argsCount)
@@ -225,7 +219,7 @@ class Interpreter {
       }
 
       for (let i: number = 0; i < params.length; ++i) {
-        if (params[i] === '.') {
+        if (isSymbolNamed(params[i], '.')) {
           Env.add(params[i + 1], args.slice(i), 'arg', closureEnv)
           break
         }
@@ -239,62 +233,31 @@ class Interpreter {
 
     const res: any = this.evalExprList(body, closureEnv)
 
-    if (this.isClosure(res)) {
+    if (isClosure(res)) {
       // Doesn't clean the scope to preserve the closure.
       // Remove only the initial scope tag
       closureEnv.splice(scopeStart, 1)
     } else {
-      Env.clear('#scope', closureEnv)
+      Env.clear(Env.SCOPE_TAG, closureEnv)
     }
 
     return res
   }
 
-  // Values of builtin procedures are represented by their symbol name (a string).
-  // Resolve chained aliases while protecting against self-referencing names.
-  private resolveAlias(closure: any, env: any[]): any {
-    const seen: Set<string> = new Set<string>()
-    let current: any = closure
-
-    while (typeof current === 'string' && Env.has(current, env, this.libs)) {
-      if (seen.has(current)) {
-        if (!Env.hasLocal(current, env)) break
-        throw `Error: Circular identifier reference: ${current}`
-      }
-
-      seen.add(current)
-
-      const value: any = Env.lookup(current, env, this.libs)
-      if (value === current) {
-        // Builtin library names resolve to themselves. A local self-reference is circular.
-        if (Env.hasLocal(current, env)) throw `Error: Circular identifier reference: ${current}`
-        break
-      }
-
-      current = value
-    }
-
-    return current
-  }
-
-  private isClosure(value: any): boolean {
-    return Array.isArray(value) && value[0] === 'closure'
-  }
-
   // A dotted parameter list has exactly one rest parameter at the end.
   private validateParams(params: any, procId: string): void {
-    if (typeof params === 'string') return
+    if (isSymbol(params)) return
 
     if (!Array.isArray(params))
-      throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`
+      throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.write(params)}`
 
     let dotIndex: number = -1
 
     for (let i: number = 0; i < params.length; ++i) {
-      if (typeof params[i] !== 'string')
-        throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`
+      if (!isSymbol(params[i]))
+        throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.write(params)}`
 
-      if (params[i] === '.') {
+      if (params[i].name === '.') {
         if (dotIndex >= 0) throw `Error: Unexpected dot (.) in proc ${procId}.`
         dotIndex = i
       }
@@ -309,13 +272,13 @@ class Interpreter {
 
   // Runs body in a temporary scope and preserves the environment if it returns a closure.
   private evalInScope(scope: string, env: any[], body: () => any): any {
-    env.push(['#scope', scope])
+    env.push([Env.SCOPE_TAG, scope])
     const scopeStart: number = env.length - 1
 
     const res: any = body()
 
-    if (this.isClosure(res)) env.splice(scopeStart, 1)
-    else Env.clear('#scope', env)
+    if (isClosure(res)) env.splice(scopeStart, 1)
+    else Env.clear(Env.SCOPE_TAG, env)
 
     return res
   }
@@ -324,44 +287,46 @@ class Interpreter {
   // (define (name p*) expr+)  ; Procedure definition
   // (define (name . p) expr+) ; Procedure definition - catch all args
   private evalDefine(expr: any[], env: any[]): void {
-    if (expr.length < 2) throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`
+    if (expr.length < 2) throw `Error: Improper 'define' syntax. Given: ${Printer.write(expr)}`
 
-    if (typeof expr[1] === 'string') {
+    if (isSymbol(expr[1])) {
       // Define variable
-      const name: string = expr[1]
+      const name: SchemeSymbol = expr[1]
       const value: any = this.evalExpr(expr[2], env)
       Env.add(name, value, 'define', env)
-    } else if (Array.isArray(expr[1]) && typeof expr[1][0] === 'string') {
+    } else if (Array.isArray(expr[1]) && expr[1].length > 0 && isSymbol(expr[1][0])) {
       // Define procedure
-      const name: string = expr[1][0]
-      const params: any = expr[1][1] === '.' ? expr[1][2] : expr[1].slice(1)
+      const name: SchemeSymbol = expr[1][0]
+      const params: any = isSymbolNamed(expr[1][1], '.') ? expr[1][2] : expr[1].slice(1)
       const body: any[] = expr.slice(2)
-      const lambda: any[] = ['lambda', params, ...body]
+      const lambda: any[] = [SchemeSymbol.intern('lambda'), params, ...body]
       const closure: any = this.evalExpr(lambda, env)
       Env.add(name, closure, 'closure', env)
     } else {
-      throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`
+      throw `Error: Improper 'define' syntax. Given: ${Printer.write(expr)}`
     }
   }
 
   // (define-values  (v1 v2 ...) (proc-that-produces-values))
   private evalDefineValues(expr: any[], env: any[]): void {
     if (expr.length !== 3 || !Array.isArray(expr[1]))
-      throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`
+      throw `Error: Improper 'define-values' syntax. Given: ${Printer.write(expr)}`
 
     const formals: any[] = expr[1]
     for (const formal of formals)
-      if (typeof formal !== 'string') throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`
+      if (!isSymbol(formal)) throw `Error: Improper 'define-values' syntax. Given: ${Printer.write(expr)}`
 
     const result: any = this.evalExpr(expr[2], env)
     const values: any[] = this.extractMultipleValues(result, formals.length, 'define-values')
 
-    for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], 'define-values', env)
+    for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i], 'define-values', env)
   }
 
   // (set! name expr) ; Variable assignment
   private evalSet(expr: any[], env: any[]): void {
-    const name: string = expr[1]
+    if (!isSymbol(expr[1])) throw `Error: Improper 'set!' syntax. Given: ${Printer.write(expr)}`
+
+    const name: SchemeSymbol = expr[1]
     const value: any = this.evalExpr(expr[2], env)
 
     Env.set(name, value, 'set!', env)
@@ -369,13 +334,12 @@ class Interpreter {
 
   // (lambda (p*)   expr+)
   // (lambda params expr+) ; Catch all args
-  private evalLambda(expr: any[], env: any[]): any[] {
-    if (expr.length < 3) throw `Error: Improper lambda. Given: ${Printer.stringify(expr)}`
+  private evalLambda(expr: any[], env: any[]): any {
+    if (expr.length < 3) throw `Error: Improper lambda. Given: ${Printer.write(expr)}`
 
     this.validateParams(expr[1], 'lambda')
 
-    // (closure params body env)
-    return ['closure', expr[1], expr.slice(2), env]
+    return new Closure(expr[1], expr.slice(2), env)
   }
 
   // (begin expr+)
@@ -401,7 +365,7 @@ class Interpreter {
     const listArgs: any = this.evalExpr(expr[expr.length - 1], env)
 
     if (!Array.isArray(listArgs))
-      throw `Error: 'apply' requires a list of arguments. Given: ${typeof listArgs} ${this.argToStr(listArgs)}`
+      throw `Error: 'apply' requires a list of arguments. Given: ${typeName(listArgs)} ${this.argToStr(listArgs)}`
 
     const callExpr: any[] = [proc]
     for (const arg of [...leadingArgs, ...listArgs]) callExpr.push(this.literalExpr(arg))
@@ -412,13 +376,13 @@ class Interpreter {
   // (let ([name value]+) expr+)
   // (let-values ([(name+) (value+)]+) expr+)
   private evalLet(expr: any[], env: any[]): any {
-    const proc: string = expr[0]
+    const proc: string = isSymbol(expr[0]) ? expr[0].name : ''
 
     if (expr.length < 3) throw `Error: Improper '${proc}' syntax. Missing body.`
 
-    if (proc === 'let' && typeof expr[1] === 'string' && Array.isArray(expr[2])) return this.evalNamedLet(expr, env)
+    if (proc === 'let' && isSymbol(expr[1]) && Array.isArray(expr[2])) return this.evalNamedLet(expr, env)
 
-    if (!Array.isArray(expr[1])) throw `Error: Improper '${proc}' bindings. Given: ${Printer.stringify(expr[1])}`
+    if (!Array.isArray(expr[1])) throw `Error: Improper '${proc}' bindings. Given: ${Printer.write(expr[1])}`
 
     return this.evalInScope(proc, env, () => {
       if (proc === 'let-values') this.bindLetValues(expr[1], env, 'let-values')
@@ -433,34 +397,38 @@ class Interpreter {
   private evalNamedLet(expr: any[], env: any[]): any {
     if (expr.length < 4) throw "Error: Improper named 'let' syntax. Missing body."
 
-    const name: string = expr[1]
-    const bindings: [string, any][] = expr[2].map((binding: any): [string, any] =>
+    const name: SchemeSymbol = expr[1]
+    const bindings: [SchemeSymbol, any][] = expr[2].map((binding: any): [SchemeSymbol, any] =>
       this.parseVariableBinding(binding, 'let')
     )
-    const vars: string[] = bindings.map((binding: [string, any]): string => binding[0])
-    const values: any[] = bindings.map((binding: [string, any]): any => binding[1])
+    const vars: SchemeSymbol[] = bindings.map((binding: [SchemeSymbol, any]): SchemeSymbol => binding[0])
+    const values: any[] = bindings.map((binding: [SchemeSymbol, any]): any => binding[1])
     const body: any[] = expr.slice(3)
 
-    const begin = ['begin', ['define', name, ['lambda', [...vars], ...body]], [name, ...values]]
+    const begin: any[] = [
+      SchemeSymbol.intern('begin'),
+      [SchemeSymbol.intern('define'), name, [SchemeSymbol.intern('lambda'), [...vars], ...body]],
+      [name, ...values]
+    ]
 
     return this.evalBegin(begin, env)
   }
 
-  private parseVariableBinding(binding: any, form: string): [string, any] {
-    if (!Array.isArray(binding) || binding.length !== 2 || typeof binding[0] !== 'string')
-      throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+  private parseVariableBinding(binding: any, form: string): [SchemeSymbol, any] {
+    if (!Array.isArray(binding) || binding.length !== 2 || !isSymbol(binding[0]))
+      throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`
 
-    return binding as [string, any]
+    return binding as [SchemeSymbol, any]
   }
 
   private bindLetVariables(form: string, bindings: any[], env: any[]): void {
-    const parsedBindings: [string, any][] = bindings.map((binding: any): [string, any] =>
+    const parsedBindings: [SchemeSymbol, any][] = bindings.map((binding: any): [SchemeSymbol, any] =>
       this.parseVariableBinding(binding, form)
     )
 
     switch (form) {
       case 'let': {
-        const values: any[] = parsedBindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
+        const values: any[] = parsedBindings.map((binding: [SchemeSymbol, any]): any => this.evalExpr(binding[1], env))
 
         for (let i: number = 0; i < parsedBindings.length; ++i) Env.add(parsedBindings[i][0], values[i], form, env)
 
@@ -476,7 +444,7 @@ class Interpreter {
       case 'letrec': {
         for (const binding of parsedBindings) Env.add(binding[0], null, form, env)
 
-        const values: any[] = parsedBindings.map((binding: [string, any]): any => this.evalExpr(binding[1], env))
+        const values: any[] = parsedBindings.map((binding: [SchemeSymbol, any]): any => this.evalExpr(binding[1], env))
 
         for (let i: number = 0; i < parsedBindings.length; ++i) Env.set(parsedBindings[i][0], values[i], form, env)
 
@@ -493,71 +461,71 @@ class Interpreter {
     }
   }
 
-  private parseValuesBinding(binding: any, form: string): [string[], any] {
+  private parseValuesBinding(binding: any, form: string): [SchemeSymbol[], any] {
     if (!Array.isArray(binding) || binding.length !== 2 || !Array.isArray(binding[0]))
-      throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+      throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`
 
     const formals: any[] = binding[0]
     for (const formal of formals)
-      if (typeof formal !== 'string') throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`
+      if (!isSymbol(formal)) throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`
 
-    return [formals as string[], binding[1]]
+    return [formals as SchemeSymbol[], binding[1]]
   }
 
   private extractMultipleValues(result: any, count: number, form: string): any[] {
-    if (!Array.isArray(result) || result[0] !== 'values') throw `Error: Multiple values required in '${form}'`
+    if (!isMultipleValues(result)) throw `Error: Multiple values required in '${form}'`
 
-    if (result.length - 1 !== count)
-      throw `Error: Values count does not match. Required: ${count}, got: ${result.length - 1}`
+    if (result.values.length !== count)
+      throw `Error: Values count does not match. Required: ${count}, got: ${result.values.length}`
 
-    return result
+    return result.values
   }
 
   // (let-values ([(name+) (value+)]+) expr+)
   // All value expressions are evaluated in the outer environment before binding.
   private bindLetValues(bindings: any[], env: any[], form: string): void {
-    const parsed: [string[], any][] = bindings.map((binding: any): [string[], any] =>
+    const parsed: [SchemeSymbol[], any][] = bindings.map((binding: any): [SchemeSymbol[], any] =>
       this.parseValuesBinding(binding, form)
     )
 
-    const evaluated: [string[], any[]][] = parsed.map(([formals, valueExpr]): [string[], any[]] => {
+    const evaluated: [SchemeSymbol[], any[]][] = parsed.map(([formals, valueExpr]): [SchemeSymbol[], any[]] => {
       const result: any = this.evalExpr(valueExpr, env)
       return [formals, this.extractMultipleValues(result, formals.length, form)]
     })
 
     for (const [formals, values] of evaluated)
-      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], form, env)
+      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i], form, env)
   }
 
   // (let*-values ([(name+) (value+)]+) expr+)
   // Each binding is visible to the following value expressions.
   private bindLetStarValues(bindings: any[], env: any[], form: string): void {
     for (const binding of bindings) {
-      const [formals, valueExpr]: [string[], any] = this.parseValuesBinding(binding, form)
+      const [formals, valueExpr]: [SchemeSymbol[], any] = this.parseValuesBinding(binding, form)
       const result: any = this.evalExpr(valueExpr, env)
       const values: any[] = this.extractMultipleValues(result, formals.length, form)
 
-      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i + 1], form, env)
+      for (let i: number = 0; i < formals.length; ++i) Env.add(formals[i], values[i], form, env)
     }
   }
 
   // (do ([name init step]+) (test res) expr+)
   private evalDo(expr: any[], env: any[]): any {
-    if (expr.length < 3) throw `Error: Improper 'do' syntax. Given: ${Printer.stringify(expr)}`
-    if (!Array.isArray(expr[1])) throw `Error: Improper 'do' bindings. Given: ${Printer.stringify(expr[1])}`
+    if (expr.length < 3) throw `Error: Improper 'do' syntax. Given: ${Printer.write(expr)}`
+    if (!Array.isArray(expr[1])) throw `Error: Improper 'do' bindings. Given: ${Printer.write(expr[1])}`
     if (!Array.isArray(expr[2]) || expr[2].length === 0)
-      throw `Error: Improper 'do' test clause. Given: ${Printer.stringify(expr[2])}`
+      throw `Error: Improper 'do' test clause. Given: ${Printer.write(expr[2])}`
 
-    const bindings: [string, any, any?][] = expr[1].map((binding: any): [string, any, any?] => {
-      if (!Array.isArray(binding) || binding.length < 2 || binding.length > 3 || typeof binding[0] !== 'string')
-        throw `Error: Improper 'do' binding. Given: ${Printer.stringify(binding)}`
+    const bindings: [SchemeSymbol, any, any?][] = expr[1].map((binding: any): [SchemeSymbol, any, any?] => {
+      if (!Array.isArray(binding) || binding.length < 2 || binding.length > 3 || !isSymbol(binding[0]))
+        throw `Error: Improper 'do' binding. Given: ${Printer.write(binding)}`
 
-      return binding as [string, any, any?]
+      return binding as [SchemeSymbol, any, any?]
     })
 
     return this.evalInScope('do', env, () => {
       // Evaluate initial values outside of the new bindings.
-      const inits: any[] = bindings.map((binding: [string, any, any?]): any => this.evalExpr(binding[1], env))
+      const inits: any[] = bindings.map((binding: [SchemeSymbol, any, any?]): any => this.evalExpr(binding[1], env))
       for (let i: number = 0; i < bindings.length; ++i) Env.add(bindings[i][0], inits[i], 'init', env)
 
       while (!this.isTrue(this.evalExpr(expr[2][0], env))) {
@@ -638,7 +606,7 @@ class Interpreter {
 
   // (values expr1 expr2 ...)
   private evalValues(expr: any[], env: any[]): any {
-    return ['values', ...this.mapExprList(expr.slice(1), env)]
+    return new MultipleValues(this.mapExprList(expr.slice(1), env))
   }
 
   // (when test-expr
@@ -664,14 +632,14 @@ class Interpreter {
     return this.evalInScope('cond', env, () => {
       for (const clause of clauses) {
         if (!Array.isArray(clause) || clause.length === 0)
-          throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`
+          throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`
 
-        const test: any = clause[0] === 'else' ? true : this.evalExpr(clause[0], env)
+        const test: any = isSymbolNamed(clause[0], 'else') ? true : this.evalExpr(clause[0], env)
 
         if (!this.isTrue(test)) continue
 
-        if (clause[1] === '=>') {
-          if (clause.length !== 3) throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`
+        if (isSymbolNamed(clause[1], '=>')) {
+          if (clause.length !== 3) throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`
 
           return this.evalExpr([clause[2], this.literalExpr(test)], env)
         }
@@ -695,19 +663,20 @@ class Interpreter {
     return this.evalInScope('case', env, () => {
       for (const clause of clauses) {
         if (!Array.isArray(clause) || clause.length === 0)
-          throw `Error: Improper 'case' clause. Given: ${Printer.stringify(clause)}`
+          throw `Error: Improper 'case' clause. Given: ${Printer.write(clause)}`
 
-        const datum: any[] | string = clause[0]
-        if (!Array.isArray(datum) && datum !== 'else')
-          throw `Error: 'case' requires datum to be in a list. Given: ${Printer.stringify(datum)}`
+        const datum: any = clause[0]
+        const isElseClause: boolean = isSymbolNamed(datum, 'else')
+
+        if (!Array.isArray(datum) && !isElseClause)
+          throw `Error: 'case' requires datum to be in a list. Given: ${Printer.write(datum)}`
         if (clause.length <= 1) throw `Error: 'case' requires a clause with one or more expressions.`
 
-        const isMatch: boolean =
-          datum === 'else' || datum.some((e: any | any[]) => e === key || (e[0] === 'string' && e[1] === key))
+        const isMatch: boolean = isElseClause || datum.some((e: any) => valueEqv(e, key))
 
         if (!isMatch) continue
 
-        if (clause[1] === '=>') {
+        if (isSymbolNamed(clause[1], '=>')) {
           if (clause.length !== 3) throw `Error: 'case' requires a clause with one or more expressions.`
 
           return this.evalExpr([clause[2], this.literalExpr(key)], env)
@@ -724,7 +693,7 @@ class Interpreter {
   private evalDisplay(expr: any[], env: any[]): void {
     const [obj] = <[any]>this.evalArgs(['any'], expr, env)
 
-    this.options.printer(Printer.stringify(obj))
+    this.options.printer(Printer.display(obj))
   }
 
   // (newline)
@@ -752,32 +721,38 @@ class Interpreter {
     if (!Array.isArray(datum)) return datum
 
     if (datum.length === 2) {
-      if (datum[0] === 'unquote') {
+      if (isSymbolNamed(datum[0], 'unquote')) {
         if (depth === 1) return this.evalExpr(datum[1], env)
-        return ['unquote', this.quasiquoteEval(datum[1], env, depth - 1)]
+        return [SchemeSymbol.intern('unquote'), this.quasiquoteEval(datum[1], env, depth - 1)]
       }
 
-      if (datum[0] === 'unquote-splicing') {
+      if (isSymbolNamed(datum[0], 'unquote-splicing')) {
         if (depth === 1) throw "Error: 'unquote-splicing' requires a list context."
 
-        return ['unquote-splicing', this.quasiquoteEval(datum[1], env, depth - 1)]
+        return [SchemeSymbol.intern('unquote-splicing'), this.quasiquoteEval(datum[1], env, depth - 1)]
       }
 
-      if (datum[0] === 'quasiquote') return ['quasiquote', this.quasiquoteEval(datum[1], env, depth + 1)]
+      if (isSymbolNamed(datum[0], 'quasiquote'))
+        return [SchemeSymbol.intern('quasiquote'), this.quasiquoteEval(datum[1], env, depth + 1)]
     }
 
     const result: any[] = []
 
     for (const element of datum) {
-      if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote') {
+      if (depth === 1 && Array.isArray(element) && element.length === 2 && isSymbolNamed(element[0], 'unquote')) {
         result.push(this.evalExpr(element[1], env))
         continue
       }
 
-      if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote-splicing') {
+      if (
+        depth === 1 &&
+        Array.isArray(element) &&
+        element.length === 2 &&
+        isSymbolNamed(element[0], 'unquote-splicing')
+      ) {
         const value: any = this.evalExpr(element[1], env)
         if (!Array.isArray(value))
-          throw `Error: 'unquote-splicing' requires a list. Given: ${typeof value} ${Printer.stringify(value)}`
+          throw `Error: 'unquote-splicing' requires a list. Given: ${typeName(value)} ${this.argToStr(value)}`
 
         result.push(...value)
         continue
@@ -795,13 +770,13 @@ class Interpreter {
     if (expr.length < 2) throw "Error: 'format' requires a pattern."
 
     const form: any[] = this.mapExprList(expr.slice(1), env)
-    const isPrint: boolean = typeof form[0] === 'boolean' && form[0]
+    const isPrint: boolean = form[0] === true
     const patternIndex: number = typeof form[0] === 'string' ? 0 : 1
     const pattern: any = form[patternIndex]
 
     if (pattern === undefined) throw "Error: 'format' requires a pattern."
     if (typeof pattern !== 'string')
-      throw `Error: 'format' requires a string pattern. Given: ${typeof pattern} ${this.argToStr(pattern)}`
+      throw `Error: 'format' requires a string pattern. Given: ${typeName(pattern)} ${this.argToStr(pattern)}`
 
     const values: any[] = form.slice(patternIndex + 1)
     let index: number = 0
@@ -813,7 +788,7 @@ class Interpreter {
         continue
       }
 
-      if (i + 1 >= pattern.length) throw `Error: 'format' has an incomplete placeholder.`
+      if (i + 1 >= pattern.length) throw "Error: 'format' has an incomplete placeholder."
 
       const spec: string = pattern[++i]
 
@@ -827,9 +802,13 @@ class Interpreter {
         continue
       }
 
-      if (index >= values.length) throw `Error: 'format' has not enough arguments for the pattern.`
+      if (spec !== 'S' && spec !== 's' && spec !== 'A' && spec !== 'a')
+        throw `Error: 'format' has an unknown placeholder: ~${spec}`
 
-      text += Printer.stringify(values[index++])
+      if (index >= values.length) throw "Error: 'format' has not enough arguments for the pattern."
+
+      const value: any = values[index++]
+      text += spec === 'S' || spec === 's' ? Printer.write(value) : Printer.display(value)
     }
 
     if (!isPrint) return text
@@ -844,9 +823,10 @@ class Interpreter {
     const envDumpList: string[] = []
 
     for (let i: number = Math.min(env.length - 1, 20); i > -1; --i) {
-      const envText: string = Printer.stringify(env[i][1])
+      const keyText: string = isSymbol(env[i][0]) ? env[i][0].name : String(env[i][0])
+      const envText: string = Printer.write(env[i][1])
       const textLine: string = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText
-      envDumpList.push(`${env[i][0]} = ${textLine}`)
+      envDumpList.push(`${keyText} = ${textLine}`)
     }
 
     this.options.printer(`Environment:\n${envDumpList.join('\n')}\n`)
@@ -865,7 +845,7 @@ class Interpreter {
 
     const args: any[] = this.mapExprList(expr.slice(1), env)
 
-    throw args.map((arg: any): string => Printer.stringify(arg)).join(' ')
+    throw args.map((arg: any): string => Printer.display(arg)).join(' ')
   }
 
   // (parse src)
@@ -879,35 +859,41 @@ class Interpreter {
   private evalEval(expr: any[], env: any[]): any {
     const [obj]: [any] = <[any]>this.evalArgs(['any'], expr, env)
 
-    return this.evalCodeTree(obj, this.options)
+    // A list of expressions (as returned by parse) is evaluated as a code tree.
+    if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0])) return this.evalExprList(obj, [])
+
+    return this.evalExpr(obj, [])
   }
 
   private dumpExpression(expr: any[]): void {
-    this.options.printer(`Expression:\n${Printer.stringify(expr)}\n`)
+    this.options.printer(`Expression:\n${Printer.write(expr)}\n`)
   }
 
   public assertArity(expr: any[], argsCount: number, optionalCount: number): void {
+    const formName: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
     const argText = (count: number): string => (count === 1 ? '1 argument' : count + ' arguments')
 
     if (optionalCount === 0 && expr.length !== argsCount + 1)
-      throw `Error: '${expr[0]}' requires ${argText(argsCount)}. Given: ${argText(expr.length - 1)}`
+      throw `Error: '${formName}' requires ${argText(argsCount)}. Given: ${argText(expr.length - 1)}`
 
     if (optionalCount !== 0 && (expr.length - 1 < argsCount - optionalCount || expr.length - 1 > argsCount)) {
       throw (
-        `Error: '${expr[0]}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
+        `Error: '${formName}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
         ` Given: ${argText(expr.length - 1)}`
       )
     }
   }
 
-  private assertArgType(name: string, arg: any, argType: string): void {
+  private assertArgType(name: any, arg: any, argType: string): void {
+    const formName: string = isSymbol(name) ? name.name : String(name)
+
     if (!this.assertType(arg, argType))
-      throw `Error: '${name}' requires ${argType}. Given: ${typeof arg} ${this.argToStr(arg)}`
+      throw `Error: '${formName}' requires ${argType}. Given: ${typeName(arg)} ${this.argToStr(arg)}`
   }
 
   private argToStr(arg: any): string {
     const maxLength: number = 25
-    const argText: string = Printer.stringify(arg)
+    const argText: string = Printer.display(arg)
 
     return argText.length > maxLength ? argText.substring(0, maxLength) + '...' : argText
   }

@@ -2,9 +2,10 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy, SchemeSymbol } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
+const sym = (name) => SchemeSymbol.intern(name)
 
 describe('let-values', function () {
   it('one binding line', function () {
@@ -38,7 +39,7 @@ describe('let*-values', function () {
                                [(x y) (values a b)])
                      (list a b x y)))
         `),
-      ['x', 'y', 'x', 'y']
+      [sym('x'), sym('y'), sym('x'), sym('y')]
     )
   })
 })

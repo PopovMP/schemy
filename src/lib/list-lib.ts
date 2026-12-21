@@ -48,7 +48,8 @@ class ListLib implements ILib {
   }
 
   public libEvalExpr(expr: any[], env: any[]): any | any[] {
-    return this.methods[expr[0]].call(this, expr, env)
+    const name: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
+    return this.methods[name].call(this, expr, env)
   }
 
   // (list expr*)
@@ -68,8 +69,7 @@ class ListLib implements ILib {
   private car(expr: any[], env: any[]): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (!Array.isArray(obj) || obj.length === 0)
-      throw `Error in 'car': Incorrect list structure: ${Printer.stringify(obj)}`
+    if (!Array.isArray(obj) || obj.length === 0) throw `Error in 'car': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[0]
   }
@@ -78,8 +78,7 @@ class ListLib implements ILib {
   private cdr(expr: any[], env: any[]): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (!Array.isArray(obj) || obj.length === 0)
-      throw `Error in 'cdr': Incorrect list structure: ${Printer.stringify(obj)}`
+    if (!Array.isArray(obj) || obj.length === 0) throw `Error in 'cdr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj.slice(1)
   }
@@ -89,7 +88,7 @@ class ListLib implements ILib {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
-      throw `Error in 'caar': Incorrect list structure: ${Printer.stringify(obj)}`
+      throw `Error in 'caar': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[0][0]
   }
@@ -99,7 +98,7 @@ class ListLib implements ILib {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
-      throw `Error in 'cdar': Incorrect list structure: ${Printer.stringify(obj)}`
+      throw `Error in 'cdar': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[0].slice(1)
   }
@@ -108,8 +107,7 @@ class ListLib implements ILib {
   private cadr(expr: any[], env: any[]): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (!Array.isArray(obj) || obj.length < 2)
-      throw `Error in 'cadr': Incorrect list structure: ${Printer.stringify(obj)}`
+    if (!Array.isArray(obj) || obj.length < 2) throw `Error in 'cadr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[1]
   }
@@ -118,8 +116,7 @@ class ListLib implements ILib {
   private cddr(expr: any[], env: any[]): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (!Array.isArray(obj) || obj.length < 2)
-      throw `Error in 'cddr': Incorrect list structure: ${Printer.stringify(obj)}`
+    if (!Array.isArray(obj) || obj.length < 2) throw `Error in 'cddr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj.slice(2)
   }
@@ -128,8 +125,7 @@ class ListLib implements ILib {
   private caddr(expr: any[], env: any[]): any | any[] {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (!Array.isArray(obj) || obj.length < 3)
-      throw `Error in 'caddr': Incorrect list structure: ${Printer.stringify(obj)}`
+    if (!Array.isArray(obj) || obj.length < 3) throw `Error in 'caddr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[2]
   }
@@ -139,7 +135,7 @@ class ListLib implements ILib {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 4)
-      throw `Error in 'cadddr': Incorrect list structure: ${Printer.stringify(obj)}`
+      throw `Error in 'cadddr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[3]
   }
@@ -149,7 +145,7 @@ class ListLib implements ILib {
     const [obj]: any[] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
     if (!Array.isArray(obj) || obj.length < 5)
-      throw `Error in 'caddddr': Incorrect list structure: ${Printer.stringify(obj)}`
+      throw `Error in 'caddddr': Incorrect list structure: ${Printer.write(obj)}`
 
     return obj[4]
   }
@@ -163,7 +159,7 @@ class ListLib implements ILib {
 
     for (let i: number = 1; i < items.length; ++i) {
       if (!Array.isArray(result))
-        throw `Error: 'append' requires list. Given: ${typeof result} ${Printer.stringify(result)}`
+        throw `Error: 'append' requires list. Given: ${typeName(result)} ${Printer.display(result)}`
 
       const item: any = items[i]
       result = result.length === 0 ? item : result.concat(item)
@@ -256,7 +252,7 @@ class ListLib implements ILib {
       const list: any = this.inter.evalExpr(expr[i], env)
 
       if (!Array.isArray(list))
-        throw `Error: '${form}' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`
+        throw `Error: '${form}' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`
 
       lists.push(list)
     }
@@ -275,7 +271,7 @@ class ListLib implements ILib {
     const proc: any = expr[1]
     const list: any = this.inter.evalExpr(expr[2], env)
 
-    if (!Array.isArray(list)) throw `Error: 'filter' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`
+    if (!Array.isArray(list)) throw `Error: 'filter' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`
 
     const result: any[] = []
 
@@ -290,10 +286,8 @@ class ListLib implements ILib {
   // (member obj lst)
   private member(expr: any[], env: any[]): any {
     const [obj, list]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
-    const key: any = this.unwrapString(obj)
 
-    for (let i: number = 0; i < list.length; ++i)
-      if (this.isEqual(key, this.unwrapString(list[i]))) return list.slice(i)
+    for (let i: number = 0; i < list.length; ++i) if (valueEqual(obj, list[i])) return list.slice(i)
 
     return false
   }
@@ -301,9 +295,8 @@ class ListLib implements ILib {
   // (memq obj lst)
   private memq(expr: any[], env: any[]): any {
     const [obj, list]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
-    const key: any = this.unwrapString(obj)
 
-    for (let i: number = 0; i < list.length; ++i) if (this.isEq(key, this.unwrapString(list[i]))) return list.slice(i)
+    for (let i: number = 0; i < list.length; ++i) if (valueEq(obj, list[i])) return list.slice(i)
 
     return false
   }
@@ -311,10 +304,8 @@ class ListLib implements ILib {
   // (assoc key alist)
   private assoc(expr: any[], env: any[]): any {
     const [key, alist]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
-    const lookup: any = this.unwrapString(key)
 
-    for (const entry of alist)
-      if (Array.isArray(entry) && entry.length > 0 && this.isEqual(this.unwrapString(entry[0]), lookup)) return entry
+    for (const entry of alist) if (Array.isArray(entry) && entry.length > 0 && valueEqual(entry[0], key)) return entry
 
     return false
   }
@@ -322,18 +313,10 @@ class ListLib implements ILib {
   // (assq key alist)
   private assq(expr: any[], env: any[]): any {
     const [key, alist]: [any, any[]] = <[any, any[]]>this.inter.evalArgs(['any', 'list'], expr, env)
-    const lookup: any = this.unwrapString(key)
 
-    for (const entry of alist)
-      if (Array.isArray(entry) && entry.length > 0 && this.isEq(this.unwrapString(entry[0]), lookup)) return entry
+    for (const entry of alist) if (Array.isArray(entry) && entry.length > 0 && valueEq(entry[0], key)) return entry
 
     return false
-  }
-
-  private unwrapString(item: any): any {
-    if (Array.isArray(item) && item.length === 2 && item[0] === 'string' && typeof item[1] === 'string') return item[1]
-
-    return item
   }
 
   // (list-copy lst)
@@ -347,7 +330,7 @@ class ListLib implements ILib {
   private last(expr: any[], env: any[]): any {
     const [list]: [any[]] = <[any[]]>this.inter.evalArgs(['list'], expr, env)
 
-    if (list.length === 0) throw `Error in 'last': Incorrect list structure: ${Printer.stringify(list)}`
+    if (list.length === 0) throw `Error in 'last': Incorrect list structure: ${Printer.write(list)}`
 
     return list[list.length - 1]
   }
@@ -368,15 +351,5 @@ class ListLib implements ILib {
     this.assertListIndex('drop', k, list.length)
 
     return list.slice(k)
-  }
-
-  private isEq(obj1: any, obj2: any): boolean {
-    return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0)
-  }
-
-  private isEqual(obj1: any, obj2: any): boolean {
-    return Array.isArray(obj1) || Array.isArray(obj2)
-      ? Printer.stringify(obj1) === Printer.stringify(obj2)
-      : obj1 === obj2
   }
 }

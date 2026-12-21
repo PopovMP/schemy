@@ -2,9 +2,10 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy, SchemeSymbol } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
+const sym = (name) => SchemeSymbol.intern(name)
 
 describe('List declaration', function () {
   describe('list constructor', function () {
@@ -121,15 +122,15 @@ describe('List declaration', function () {
 
   describe('append tests', function () {
     it(`(append '(x) '(y))`, function () {
-      assert.deepStrictEqual(schemy.evaluate(`(append '(x) '(y))`), ['x', 'y'])
+      assert.deepStrictEqual(schemy.evaluate(`(append '(x) '(y))`), [sym('x'), sym('y')])
     })
 
     it(`(append '(a) '(b c d))`, function () {
-      assert.deepStrictEqual(schemy.evaluate(`(append '(a) '(b c d))`), ['a', 'b', 'c', 'd'])
+      assert.deepStrictEqual(schemy.evaluate(`(append '(a) '(b c d))`), [sym('a'), sym('b'), sym('c'), sym('d')])
     })
 
     it(`(append '(a (b)) '((c)))`, function () {
-      assert.deepStrictEqual(schemy.evaluate(`(append '(a (b)) '((c)))`), ['a', ['b'], ['c']])
+      assert.deepStrictEqual(schemy.evaluate(`(append '(a (b)) '((c)))`), [sym('a'), [sym('b')], [sym('c')]])
     })
 
     it(`(append '() "a")`, function () {

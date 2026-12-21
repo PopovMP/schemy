@@ -13,7 +13,7 @@ class ExtLib implements ILib {
   }
 
   public libEvalExpr(expr: any[], env: any[]): any {
-    const funcName: string = expr[0]
+    const funcName: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
     const argsList: any[] = this.inter.mapExprList(expr.slice(1), env)
     return this.inter.options.extFunctions[funcName].apply(this.inter.options.extContext, argsList)
   }

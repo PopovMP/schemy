@@ -101,20 +101,31 @@ describe('scope and closures', function () {
     assert.strictEqual(
       schemy.evaluate(`
         (define f (lambda (x) x))
-        (define g 'f)
+        (define g f)
         (g 5)
       `),
       5
     )
   })
 
-  it('self referencing alias throws', function () {
+  it('quoted symbol is data, not a procedure alias', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+        (define f (lambda (x) x))
+        (define g 'f)
+        (g 5)
+      `),
+      'Error: Improper function application. Given: f'
+    )
+  })
+
+  it('self referencing quoted symbol is not a procedure', function () {
     assert.strictEqual(
       schemy.evaluate(`
         (define a 'a)
         (a)
       `),
-      'Error: Circular identifier reference: a'
+      'Error: Improper function application. Given: a'
     )
   })
 })

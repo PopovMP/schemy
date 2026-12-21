@@ -44,7 +44,7 @@ console.log(res) // -> 10
 const schemy = new Schemy()
 
 const res = schemy.evaluate('(scale 5)', {
-  libs: ['core-lib', 'ext-lib', 'list-lib', 'string-lib'],
+  libs: ['core-lib', 'ext-lib', 'list-lib', 'string-lib', 'char-lib', 'symbol-lib'],
   printer: (text) => console.log(text), // default: console.log
   extContext: { factor: 3 },
   extFunctions: {
@@ -55,8 +55,29 @@ const res = schemy.evaluate('(scale 5)', {
 })
 ```
 
-Available libraries: `core-lib`, `list-lib`, `string-lib`, `ext-lib` (functions passed via `extFunctions`).
+Available libraries: `core-lib`, `list-lib`, `string-lib`, `char-lib`, `symbol-lib`, `ext-lib` (functions passed via `extFunctions`).
 If `callback` is provided, the result (or an error message) is passed to it instead of being returned.
+
+### JavaScript value mapping
+
+Scheme strings are returned as JS strings. Symbols and characters are tagged runtime objects
+because JavaScript has no distinct equivalent:
+
+```javascript
+const { Schemy, SchemeSymbol, SchemeChar } = require('./assets/js/schemy.js')
+
+const schemy = new Schemy()
+
+schemy.evaluate('"hello"') // 'hello' (JS string)
+schemy.evaluate("'hello") // SchemeSymbol { name: 'hello' }
+schemy.evaluate('#\\a') // SchemeChar { codePoint: 97, value: 'a' }
+schemy.evaluate("(symbol->string 'hello)") // 'hello'
+```
+
+The exported constructors `SchemeSymbol.intern(name)` and `new SchemeChar(codePoint)` can
+be used by extension functions and JavaScript callers. Extension functions receive Scheme
+values: JS strings for Scheme strings, and `SchemeSymbol` / `SchemeChar` objects for the
+corresponding Scheme types.
 
 ## Syntax
 
@@ -71,7 +92,10 @@ If `callback` is provided, the result (or an error message) is passed to it inst
 42  -3.5  .5                ; numbers
 1e3  -2.5E-2                ; scientific notation
 #xFF  #b1010  #o17          ; radix numbers (hex, binary, octal)
-"Hello\nworld"              ; strings (\n, \t, \r, "" escapes)
+"Hello\nworld"              ; strings (\a, \b, \t, \n, \r, \", \\, \|, \x<hex>; escapes)
+#\a  #\space  #\newline    ; character literals
+#\x41                       ; character by Unicode code point
+|symbol with spaces|        ; escaped symbol literal
 '()  (1 2 3)  [1 2 3]       ; lists, () [] {} are interchangeable
 'symbol  '(1 2 3)           ; quote abbreviation
 `(a ,x ,@xs)                ; quasiquote, unquote, unquote-splicing abbreviations
@@ -341,7 +365,8 @@ Prints a line break.
 
 #### `format`
 
-Formats a string. `~S` and `~A` are replaced by the next argument, `~%` inserts a newline, and `~~` inserts a literal `~`.
+Formats a string. `~S` replaces the next argument with its readable form (strings quoted, chars as `#\a`),
+`~A` replaces it with its display form, `~%` inserts a newline, and `~~` inserts a literal `~`.
 With `#t` as the first argument, it prints the result instead of returning it.
 
 ```scheme
@@ -391,6 +416,8 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 (boolean? #t)  ; => #t
 (number? 3.14) ; => #t
 (string? "hi") ; => #t
+(symbol? 'hi) ; => #t
+(char? #\a)   ; => #t
 (null? '())    ; => #t
 (pair? '(1))   ; => #t
 (list? '())    ; => #t
@@ -433,6 +460,7 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 
 ```scheme
 (eq? 'a 'a)            ; => #t
+(eqv? #\a #\a)         ; => #t
 (equal? '(1 2) '(1 2)) ; => #t
 (not #f)               ; => #t
 ```
@@ -495,31 +523,76 @@ Loads a library from a URL or local storage (when evaluation is invoked with a c
 
 ### String library (`string-lib`)
 
+String procedures use Unicode code-point indexing. Strings are immutable.
+
 ```scheme
-(string "hello")                    ; => "hello"
+(string #\h #\e #\l #\l #\o)        ; => "hello"
+(make-string 3 #\x)                 ; => "xxx"
 (string-append "Hello" " " "world") ; => "Hello world"
-(string-length "hello")             ; => 5
+(string-length "hé😀")              ; => 3
 (string->number "42")               ; => 42
+(string->number "abc")              ; => #f
+(string->number "ff" 16)            ; => 255
+(number->string 255 16)             ; => "ff"
 (string->uppercase "Hello")         ; => "HELLO"
+(string-upcase "Hello")             ; => "HELLO"
 (string->downcase "Hello")          ; => "hello"
+(string-downcase "Hello")           ; => "hello"
 (substring "hello" 1 4)             ; => "ell"
-(string-ref "hello" 1)              ; => "e"
-(string->list "abc")                ; => ("a" "b" "c")
-(list->string '("a" "b" "c"))      ; => "abc"
-(string=? "a" "a")                 ; => #t
-(string<? "a" "b")                 ; => #t
-(string>? "b" "a")                 ; => #t
+(string-ref "hello" 1)              ; => #\e
+(string->list "abc")                ; => (#\a #\b #\c)
+(list->string '(#\a #\b #\c))       ; => "abc"
+(string=? "a" "a")                  ; => #t
+(string<? "a" "b")                  ; => #t
+(string>? "b" "a")                  ; => #t
+(string<=? "a" "a")                 ; => #t
+(string>=? "a" "a")                 ; => #t
 (string-ci=? "Hello" "hello")       ; => #t
-(string-split "a,b,c" ",")         ; => ("a" "b" "c")
-(string-join '("a" "b" "c") "-")  ; => "a-b-c"
+(string-split "a,b,c" ",")          ; => ("a" "b" "c")
+(string-join '("a" "b" "c") "-")    ; => "a-b-c"
 (string-trim "  hi  ")              ; => "hi"
-(starts-with? "hello" "he")        ; => #t
-(ends-with? "hello" "lo")          ; => #t
+(starts-with? "hello" "he")         ; => #t
+(ends-with? "hello" "lo")           ; => #t
+```
+
+### Character library (`char-lib`)
+
+```scheme
+(char=? #\a #\a)                  ; => #t
+(char<? #\a #\b)                  ; => #t
+(char>? #\b #\a)                  ; => #t
+(char<=? #\a #\a)                 ; => #t
+(char>=? #\a #\a)                 ; => #t
+(char-ci=? #\A #\a)               ; => #t
+(char-ci<? #\A #\b)               ; => #t
+(char-ci>? #\b #\A)               ; => #t
+(char->integer #\A)               ; => 65
+(integer->char 66)                ; => #\B
+(char->string #\a)                ; => "a"
+(char-upcase #\a)                 ; => #\A
+(char-downcase #\A)               ; => #\a
+(char-alphabetic? #\a)            ; => #t
+(char-numeric? #\1)               ; => #t
+(char-whitespace? #\space)        ; => #t
+(char-upper-case? #\A)            ; => #t
+(char-lower-case? #\a)            ; => #t
+```
+
+### Symbol library (`symbol-lib`)
+
+```scheme
+(symbol=? 'a 'a)                   ; => #t
+(symbol=? 'a 'b)                   ; => #f
+(symbol->string 'hello)            ; => "hello"
+(string->symbol "hello")           ; => hello
+(eq? (string->symbol "abc") 'abc)  ; => #t
 ```
 
 ### Extension library (`ext-lib`)
 
-Exposes JavaScript functions passed via the `extFunctions` option.
+Exposes JavaScript functions passed via the `extFunctions` option. Scheme strings are
+passed as JS strings; symbols and characters are passed as `SchemeSymbol` and `SchemeChar`
+objects.
 
 ```javascript
 const schemy = new Schemy()
@@ -538,8 +611,12 @@ const result = schemy.evaluate('(scale 5)', {
 
 ### Symbol
 
+Interned symbol value. Printed readably, with `|...|` escaping when needed.
+
 ```scheme
 'symbol
+'|symbol with spaces|
+(string->symbol "hello")
 ```
 
 ### Number
@@ -574,6 +651,21 @@ const result = schemy.evaluate('(scale 5)', {
 
 ### String
 
+Immutable sequence of Unicode characters.
+
 ```scheme
 "Hello world!"
+(string #\H #\i)
+```
+
+### Character
+
+A single Unicode code point.
+
+```scheme
+#\a
+#\space
+#\newline
+#\x41
+(integer->char 65)
 ```

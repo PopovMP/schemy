@@ -37,20 +37,28 @@ const keywords = makeKeywords(
 
 const builtinFunc = makeKeywords(
   // Core lib
-  'atom? boolean? number? string? null? pair? list? zero? ' +
+  'atom? boolean? number? string? symbol? char? null? pair? list? zero? ' +
     'even? odd? positive? negative? ' +
     '+ - * / = != > >= < <= ' +
-    'eq? equal? not modulo quotient remainder abs min max expt sqrt ' +
+    'eq? eqv? equal? not modulo quotient remainder abs min max expt sqrt ' +
     'procedure? call-with-values ' +
     // List lib
     'list cons car cdr caar cadr cdar cddr caddr cadddr caddddr ' +
     'append length list-ref list-tail make-list map reverse ' +
     'for-each filter member memq assoc assq list-copy last take drop ' +
     // String lib
-    'string string-append string-length string->number string->uppercase ' +
-    'string->downcase substring string-ref string->list list->string ' +
-    'string=? string<? string>? string-ci=? string-split string-join ' +
-    'string-trim starts-with? ends-with?'
+    'string make-string string-append string-length string->number number->string ' +
+    'string->uppercase string-upcase string->downcase string-downcase ' +
+    'substring string-ref string->list list->string ' +
+    'string=? string<? string>? string<=? string>=? string-copy ' +
+    'string-ci=? string-ci<? string-ci>? string-ci<=? string-ci>=? ' +
+    'string-split string-join string-trim starts-with? ends-with? ' +
+    // Char lib
+    'char=? char<? char>? char<=? char>=? char-ci=? char-ci<? char-ci>? char-ci<=? char-ci>=? ' +
+    'char->integer integer->char char->string char-upcase char-downcase ' +
+    'char-alphabetic? char-numeric? char-whitespace? char-upper-case? char-lower-case? ' +
+    // Symbol lib
+    'symbol=? symbol->string string->symbol'
 )
 
 const indentKeys = makeKeywords('begin define if lambda parse eval λ')
@@ -152,6 +160,25 @@ const schemyLanguage = StreamLanguage.define({
     if (ch === ';') {
       stream.skipToEnd()
       return COMMENT
+    }
+
+    if (ch === '#' && stream.peek() === '\\') {
+      stream.next()
+      if (stream.eat(SYMBOL_CHAR)) stream.eatWhile(SYMBOL_CHAR)
+      else stream.next()
+      return ATOM
+    }
+
+    if (ch === '|') {
+      let escaped = false
+      let next
+
+      while ((next = stream.next()) != null) {
+        if (next === '|' && !escaped) break
+        escaped = !escaped && next === '\\'
+      }
+
+      return VARIABLE
     }
 
     if (isNumber(ch, stream)) {

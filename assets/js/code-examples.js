@@ -525,6 +525,26 @@ const examplesList = [
                     acc))])))
    10 nil)
  '())`
+  },
+
+  {
+    name: 'Strings, symbols and characters',
+    code: `;; Strings, symbols and characters
+
+(define greeting (string #\\H #\\e #\\l #\\l #\\o))
+(define separator #\\space)
+(define lang 'scheme)
+
+(display (string-append greeting (string separator) "from " (symbol->string lang)))
+(newline)
+
+(format #t "length: ~S\\n" (string-length greeting))
+(format #t "first char: ~S\\n" (string-ref greeting 0))
+(format #t "upper: ~A\\n" (string-upcase greeting))
+(format #t "chars: ~S\\n" (string->list "abc"))
+(format #t "symbols equal: ~S\\n" (symbol=? lang 'scheme))
+(format #t "char code: ~S\\n" (char->integer #\\A))
+`
   }
 ]
 

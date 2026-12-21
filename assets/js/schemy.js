@@ -1,20 +1,21 @@
 "use strict";
 class Env {
+    static SCOPE_TAG = { scopeTag: true };
     static add(symbol, value, modifier, env) {
         if (value === undefined)
-            throw `Error: Cannot set unspecified value to identifier: ${symbol}.`;
+            throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`;
         for (let i = env.length - 1; i > -1; --i) {
             const cellKey = env[i][0];
-            if (cellKey === '#scope')
+            if (cellKey === Env.SCOPE_TAG)
                 break;
             if (cellKey === symbol)
-                throw `Error: Identifier already defined: ${symbol}`;
+                throw `Error: Identifier already defined: ${symbol.name}`;
         }
         env.push([symbol, value, modifier]);
     }
     static set(symbol, value, modifier, env) {
         if (value === undefined)
-            throw `Error: Cannot set unspecified value to identifier: ${symbol}.`;
+            throw `Error: Cannot set unspecified value to identifier: ${symbol.name}.`;
         for (let i = env.length - 1; i > -1; --i) {
             if (env[i][0] === symbol) {
                 env[i][1] = value;
@@ -22,27 +23,27 @@ class Env {
                 return;
             }
         }
-        throw `Error: Identifier is not defined: ${symbol}`;
+        throw `Error: Identifier is not defined: ${symbol.name}`;
     }
     static lookup(symbol, env, libs) {
         for (let i = env.length - 1; i > -1; --i) {
             if (symbol === env[i][0]) {
                 const val = env[i][1];
                 if (val === null)
-                    throw `Error: Unspecified value of identifier: ${symbol}`;
+                    throw `Error: Unspecified value of identifier: ${symbol.name}`;
                 return val;
             }
         }
         for (const lib of libs)
-            if (lib.builtinHash[symbol])
-                return symbol;
-        throw `Error: Unbound identifier: ${symbol}`;
+            if (lib.builtinHash[symbol.name])
+                return BuiltinProc.intern(symbol.name);
+        throw `Error: Unbound identifier: ${symbol.name}`;
     }
     static has(symbol, env, libs) {
         if (Env.hasLocal(symbol, env))
             return true;
         for (const lib of libs)
-            if (lib.builtinHash[symbol])
+            if (lib.builtinHash[symbol.name])
                 return true;
         return false;
     }
@@ -130,14 +131,12 @@ class Interpreter {
     evalExpr(expr, env) {
         if (expr === null)
             return null;
-        switch (typeof expr) {
-            case 'number':
-            case 'boolean':
-            case 'undefined':
-                return expr;
-            case 'string':
-                return Env.lookup(expr, env, this.libs);
-        }
+        if (isLiteralExpr(expr))
+            return expr.value;
+        if (isSymbol(expr))
+            return Env.lookup(expr, env, this.libs);
+        if (!Array.isArray(expr))
+            return expr;
         if (this.isDebug) {
             this.isDebug = false;
             this.dumpExpression(expr);
@@ -145,13 +144,14 @@ class Interpreter {
         const form = expr[0];
         if (form === undefined)
             throw 'Error: Improper function application. Probably: ()';
-        if (typeof form === 'string') {
-            if (this.builtinHash[form])
-                return this.specialForms[form].call(this, expr, env);
+        if (isSymbol(form)) {
+            const name = form.name;
+            if (this.builtinHash[name])
+                return this.specialForms[name].call(this, expr, env);
             if (Env.hasLocal(form, env))
                 return this.evalApplication(expr, env);
             for (let i = 0; i < this.libs.length; ++i)
-                if (this.libs[i].builtinHash[form])
+                if (this.libs[i].builtinHash[name])
                     return this.libs[i].libEvalExpr(expr, env);
         }
         return this.evalApplication(expr, env);
@@ -174,8 +174,20 @@ class Interpreter {
                 return true;
             case 'list':
                 return Array.isArray(arg);
+            case 'string':
+                return typeof arg === 'string';
+            case 'symbol':
+                return isSymbol(arg);
+            case 'char':
+                return isChar(arg);
+            case 'number':
+                return typeof arg === 'number';
+            case 'boolean':
+                return typeof arg === 'boolean';
+            case 'procedure':
+                return this.isProcedure(arg);
             case 'scalar':
-                return ['string', 'number'].includes(typeof arg);
+                return ['string', 'number'].includes(typeof arg) || isChar(arg) || isSymbol(arg);
             default:
                 return typeof arg === argType;
         }
@@ -184,59 +196,48 @@ class Interpreter {
         return typeof obj !== 'boolean' || obj;
     }
     literalExpr(value) {
-        if (typeof value === 'string')
-            return ['string', value];
-        if (Array.isArray(value) && value[0] === 'string' && value.length === 2 && typeof value[1] === 'string')
-            return value;
-        if (Array.isArray(value))
-            return ['quote', value];
-        return value;
+        return new LiteralExpr(value);
     }
-    isProcedure(value, env) {
-        if (this.isClosure(value))
-            return true;
-        return typeof value === 'string' && Env.has(value, env, this.libs);
+    isProcedure(value) {
+        return isClosure(value) || isBuiltinProc(value);
     }
-    evalCallArgs(expr, env) {
-        const args = Array.isArray(expr) && expr[0] === 'list' ? expr.slice(1) : this.evalExpr(expr, env);
-        if (!Array.isArray(args))
-            return args;
-        for (let i = 0; i < args.length; ++i) {
-            const arg = args[i];
-            if (typeof arg === 'string')
-                args[i] = ['string', arg];
-        }
-        return args;
+    getProcId(procExpr) {
+        if (isSymbol(procExpr))
+            return procExpr.name;
+        if (Array.isArray(procExpr) && isSymbolNamed(procExpr[0], 'lambda'))
+            return 'lambda';
+        return 'expression';
     }
     evalApplication(expr, env) {
         const procExpr = expr[0];
-        const procId = typeof procExpr === 'string'
-            ? procExpr
-            : Array.isArray(procExpr) && procExpr[0] === 'lambda'
-                ? 'lambda'
-                : 'expression';
-        const value = typeof procExpr === 'string' ? Env.lookup(procExpr, env, this.libs) : this.evalExpr(procExpr, env);
-        const closure = this.resolveAlias(value, env);
-        if (typeof closure === 'string' && Env.has(closure, env, this.libs))
-            return this.evalExpr([closure, ...expr.slice(1)], env);
-        if (!this.isClosure(closure))
-            throw `Error: Improper function application. Given: ${Printer.stringify(closure)}`;
+        const procId = this.getProcId(procExpr);
+        const value = isSymbol(procExpr) ? Env.lookup(procExpr, env, this.libs) : this.evalExpr(procExpr, env);
+        if (isBuiltinProc(value)) {
+            const name = value.name;
+            const callExpr = [SchemeSymbol.intern(name), ...expr.slice(1)];
+            for (const lib of this.libs)
+                if (lib.builtinHash[name])
+                    return lib.libEvalExpr(callExpr, env);
+            throw `Error: Unbound identifier: ${name}`;
+        }
+        if (!isClosure(value))
+            throw `Error: Improper function application. Given: ${Printer.write(value)}`;
         const args = [];
         for (let i = 1; i < expr.length; ++i)
             args[i - 1] = this.evalExpr(expr[i], env);
-        const params = closure[1];
-        const body = closure[2];
-        const closureEnv = closure[3].concat([
-            ['#scope', procId],
-            ['#args', args],
-            ['#name', procId]
+        const params = value.params;
+        const body = value.body;
+        const closureEnv = value.env.concat([
+            [Env.SCOPE_TAG, procId],
+            [SchemeSymbol.intern('#args'), args],
+            [SchemeSymbol.intern('#name'), SchemeSymbol.intern(procId)]
         ]);
-        const scopeStart = closureEnv.length - 1;
+        const scopeStart = closureEnv.length - 3;
         this.validateParams(params, procId);
         const argsCount = args.length;
         if (Array.isArray(params)) {
             const paramsCount = params.length;
-            const dotIndex = params.indexOf('.');
+            const dotIndex = params.findIndex((param) => isSymbolNamed(param, '.'));
             if (dotIndex >= 0) {
                 if (dotIndex > argsCount)
                     throw `Error: Wrong count of arguments of proc ${procId}. Required min ${dotIndex} but given: ${argsCount}`;
@@ -245,7 +246,7 @@ class Interpreter {
                 throw `Error: Wrong count of arguments of proc ${procId}. Required ${paramsCount} but given: ${argsCount}`;
             }
             for (let i = 0; i < params.length; ++i) {
-                if (params[i] === '.') {
+                if (isSymbolNamed(params[i], '.')) {
                     Env.add(params[i + 1], args.slice(i), 'arg', closureEnv);
                     break;
                 }
@@ -256,47 +257,24 @@ class Interpreter {
             Env.add(params, args, 'arg', closureEnv);
         }
         const res = this.evalExprList(body, closureEnv);
-        if (this.isClosure(res)) {
+        if (isClosure(res)) {
             closureEnv.splice(scopeStart, 1);
         }
         else {
-            Env.clear('#scope', closureEnv);
+            Env.clear(Env.SCOPE_TAG, closureEnv);
         }
         return res;
     }
-    resolveAlias(closure, env) {
-        const seen = new Set();
-        let current = closure;
-        while (typeof current === 'string' && Env.has(current, env, this.libs)) {
-            if (seen.has(current)) {
-                if (!Env.hasLocal(current, env))
-                    break;
-                throw `Error: Circular identifier reference: ${current}`;
-            }
-            seen.add(current);
-            const value = Env.lookup(current, env, this.libs);
-            if (value === current) {
-                if (Env.hasLocal(current, env))
-                    throw `Error: Circular identifier reference: ${current}`;
-                break;
-            }
-            current = value;
-        }
-        return current;
-    }
-    isClosure(value) {
-        return Array.isArray(value) && value[0] === 'closure';
-    }
     validateParams(params, procId) {
-        if (typeof params === 'string')
+        if (isSymbol(params))
             return;
         if (!Array.isArray(params))
-            throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`;
+            throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.write(params)}`;
         let dotIndex = -1;
         for (let i = 0; i < params.length; ++i) {
-            if (typeof params[i] !== 'string')
-                throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.stringify(params)}`;
-            if (params[i] === '.') {
+            if (!isSymbol(params[i]))
+                throw `Error: Improper parameter list of proc ${procId}. Given: ${Printer.write(params)}`;
+            if (params[i].name === '.') {
                 if (dotIndex >= 0)
                     throw `Error: Unexpected dot (.) in proc ${procId}.`;
                 dotIndex = i;
@@ -312,57 +290,59 @@ class Interpreter {
         }
     }
     evalInScope(scope, env, body) {
-        env.push(['#scope', scope]);
+        env.push([Env.SCOPE_TAG, scope]);
         const scopeStart = env.length - 1;
         const res = body();
-        if (this.isClosure(res))
+        if (isClosure(res))
             env.splice(scopeStart, 1);
         else
-            Env.clear('#scope', env);
+            Env.clear(Env.SCOPE_TAG, env);
         return res;
     }
     evalDefine(expr, env) {
         if (expr.length < 2)
-            throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`;
-        if (typeof expr[1] === 'string') {
+            throw `Error: Improper 'define' syntax. Given: ${Printer.write(expr)}`;
+        if (isSymbol(expr[1])) {
             const name = expr[1];
             const value = this.evalExpr(expr[2], env);
             Env.add(name, value, 'define', env);
         }
-        else if (Array.isArray(expr[1]) && typeof expr[1][0] === 'string') {
+        else if (Array.isArray(expr[1]) && expr[1].length > 0 && isSymbol(expr[1][0])) {
             const name = expr[1][0];
-            const params = expr[1][1] === '.' ? expr[1][2] : expr[1].slice(1);
+            const params = isSymbolNamed(expr[1][1], '.') ? expr[1][2] : expr[1].slice(1);
             const body = expr.slice(2);
-            const lambda = ['lambda', params, ...body];
+            const lambda = [SchemeSymbol.intern('lambda'), params, ...body];
             const closure = this.evalExpr(lambda, env);
             Env.add(name, closure, 'closure', env);
         }
         else {
-            throw `Error: Improper 'define' syntax. Given: ${Printer.stringify(expr)}`;
+            throw `Error: Improper 'define' syntax. Given: ${Printer.write(expr)}`;
         }
     }
     evalDefineValues(expr, env) {
         if (expr.length !== 3 || !Array.isArray(expr[1]))
-            throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`;
+            throw `Error: Improper 'define-values' syntax. Given: ${Printer.write(expr)}`;
         const formals = expr[1];
         for (const formal of formals)
-            if (typeof formal !== 'string')
-                throw `Error: Improper 'define-values' syntax. Given: ${Printer.stringify(expr)}`;
+            if (!isSymbol(formal))
+                throw `Error: Improper 'define-values' syntax. Given: ${Printer.write(expr)}`;
         const result = this.evalExpr(expr[2], env);
         const values = this.extractMultipleValues(result, formals.length, 'define-values');
         for (let i = 0; i < formals.length; ++i)
-            Env.add(formals[i], values[i + 1], 'define-values', env);
+            Env.add(formals[i], values[i], 'define-values', env);
     }
     evalSet(expr, env) {
+        if (!isSymbol(expr[1]))
+            throw `Error: Improper 'set!' syntax. Given: ${Printer.write(expr)}`;
         const name = expr[1];
         const value = this.evalExpr(expr[2], env);
         Env.set(name, value, 'set!', env);
     }
     evalLambda(expr, env) {
         if (expr.length < 3)
-            throw `Error: Improper lambda. Given: ${Printer.stringify(expr)}`;
+            throw `Error: Improper lambda. Given: ${Printer.write(expr)}`;
         this.validateParams(expr[1], 'lambda');
-        return ['closure', expr[1], expr.slice(2), env];
+        return new Closure(expr[1], expr.slice(2), env);
     }
     evalBegin(expr, env) {
         if (expr.length === 1)
@@ -381,20 +361,20 @@ class Interpreter {
             leadingArgs.push(this.evalExpr(expr[i], env));
         const listArgs = this.evalExpr(expr[expr.length - 1], env);
         if (!Array.isArray(listArgs))
-            throw `Error: 'apply' requires a list of arguments. Given: ${typeof listArgs} ${this.argToStr(listArgs)}`;
+            throw `Error: 'apply' requires a list of arguments. Given: ${typeName(listArgs)} ${this.argToStr(listArgs)}`;
         const callExpr = [proc];
         for (const arg of [...leadingArgs, ...listArgs])
             callExpr.push(this.literalExpr(arg));
         return this.evalExpr(callExpr, env);
     }
     evalLet(expr, env) {
-        const proc = expr[0];
+        const proc = isSymbol(expr[0]) ? expr[0].name : '';
         if (expr.length < 3)
             throw `Error: Improper '${proc}' syntax. Missing body.`;
-        if (proc === 'let' && typeof expr[1] === 'string' && Array.isArray(expr[2]))
+        if (proc === 'let' && isSymbol(expr[1]) && Array.isArray(expr[2]))
             return this.evalNamedLet(expr, env);
         if (!Array.isArray(expr[1]))
-            throw `Error: Improper '${proc}' bindings. Given: ${Printer.stringify(expr[1])}`;
+            throw `Error: Improper '${proc}' bindings. Given: ${Printer.write(expr[1])}`;
         return this.evalInScope(proc, env, () => {
             if (proc === 'let-values')
                 this.bindLetValues(expr[1], env, 'let-values');
@@ -413,12 +393,16 @@ class Interpreter {
         const vars = bindings.map((binding) => binding[0]);
         const values = bindings.map((binding) => binding[1]);
         const body = expr.slice(3);
-        const begin = ['begin', ['define', name, ['lambda', [...vars], ...body]], [name, ...values]];
+        const begin = [
+            SchemeSymbol.intern('begin'),
+            [SchemeSymbol.intern('define'), name, [SchemeSymbol.intern('lambda'), [...vars], ...body]],
+            [name, ...values]
+        ];
         return this.evalBegin(begin, env);
     }
     parseVariableBinding(binding, form) {
-        if (!Array.isArray(binding) || binding.length !== 2 || typeof binding[0] !== 'string')
-            throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`;
+        if (!Array.isArray(binding) || binding.length !== 2 || !isSymbol(binding[0]))
+            throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`;
         return binding;
     }
     bindLetVariables(form, bindings, env) {
@@ -454,19 +438,19 @@ class Interpreter {
     }
     parseValuesBinding(binding, form) {
         if (!Array.isArray(binding) || binding.length !== 2 || !Array.isArray(binding[0]))
-            throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`;
+            throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`;
         const formals = binding[0];
         for (const formal of formals)
-            if (typeof formal !== 'string')
-                throw `Error: Improper '${form}' binding. Given: ${Printer.stringify(binding)}`;
+            if (!isSymbol(formal))
+                throw `Error: Improper '${form}' binding. Given: ${Printer.write(binding)}`;
         return [formals, binding[1]];
     }
     extractMultipleValues(result, count, form) {
-        if (!Array.isArray(result) || result[0] !== 'values')
+        if (!isMultipleValues(result))
             throw `Error: Multiple values required in '${form}'`;
-        if (result.length - 1 !== count)
-            throw `Error: Values count does not match. Required: ${count}, got: ${result.length - 1}`;
-        return result;
+        if (result.values.length !== count)
+            throw `Error: Values count does not match. Required: ${count}, got: ${result.values.length}`;
+        return result.values;
     }
     bindLetValues(bindings, env, form) {
         const parsed = bindings.map((binding) => this.parseValuesBinding(binding, form));
@@ -476,7 +460,7 @@ class Interpreter {
         });
         for (const [formals, values] of evaluated)
             for (let i = 0; i < formals.length; ++i)
-                Env.add(formals[i], values[i + 1], form, env);
+                Env.add(formals[i], values[i], form, env);
     }
     bindLetStarValues(bindings, env, form) {
         for (const binding of bindings) {
@@ -484,19 +468,19 @@ class Interpreter {
             const result = this.evalExpr(valueExpr, env);
             const values = this.extractMultipleValues(result, formals.length, form);
             for (let i = 0; i < formals.length; ++i)
-                Env.add(formals[i], values[i + 1], form, env);
+                Env.add(formals[i], values[i], form, env);
         }
     }
     evalDo(expr, env) {
         if (expr.length < 3)
-            throw `Error: Improper 'do' syntax. Given: ${Printer.stringify(expr)}`;
+            throw `Error: Improper 'do' syntax. Given: ${Printer.write(expr)}`;
         if (!Array.isArray(expr[1]))
-            throw `Error: Improper 'do' bindings. Given: ${Printer.stringify(expr[1])}`;
+            throw `Error: Improper 'do' bindings. Given: ${Printer.write(expr[1])}`;
         if (!Array.isArray(expr[2]) || expr[2].length === 0)
-            throw `Error: Improper 'do' test clause. Given: ${Printer.stringify(expr[2])}`;
+            throw `Error: Improper 'do' test clause. Given: ${Printer.write(expr[2])}`;
         const bindings = expr[1].map((binding) => {
-            if (!Array.isArray(binding) || binding.length < 2 || binding.length > 3 || typeof binding[0] !== 'string')
-                throw `Error: Improper 'do' binding. Given: ${Printer.stringify(binding)}`;
+            if (!Array.isArray(binding) || binding.length < 2 || binding.length > 3 || !isSymbol(binding[0]))
+                throw `Error: Improper 'do' binding. Given: ${Printer.write(binding)}`;
             return binding;
         });
         return this.evalInScope('do', env, () => {
@@ -559,7 +543,7 @@ class Interpreter {
         return this.evalInScope('unless', env, () => this.evalExprList(expr.slice(2), env));
     }
     evalValues(expr, env) {
-        return ['values', ...this.mapExprList(expr.slice(1), env)];
+        return new MultipleValues(this.mapExprList(expr.slice(1), env));
     }
     evalWhen(expr, env) {
         if (expr.length === 1)
@@ -575,13 +559,13 @@ class Interpreter {
         return this.evalInScope('cond', env, () => {
             for (const clause of clauses) {
                 if (!Array.isArray(clause) || clause.length === 0)
-                    throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`;
-                const test = clause[0] === 'else' ? true : this.evalExpr(clause[0], env);
+                    throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`;
+                const test = isSymbolNamed(clause[0], 'else') ? true : this.evalExpr(clause[0], env);
                 if (!this.isTrue(test))
                     continue;
-                if (clause[1] === '=>') {
+                if (isSymbolNamed(clause[1], '=>')) {
                     if (clause.length !== 3)
-                        throw `Error: Improper 'cond' clause. Given: ${Printer.stringify(clause)}`;
+                        throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`;
                     return this.evalExpr([clause[2], this.literalExpr(test)], env);
                 }
                 return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
@@ -595,16 +579,17 @@ class Interpreter {
         return this.evalInScope('case', env, () => {
             for (const clause of clauses) {
                 if (!Array.isArray(clause) || clause.length === 0)
-                    throw `Error: Improper 'case' clause. Given: ${Printer.stringify(clause)}`;
+                    throw `Error: Improper 'case' clause. Given: ${Printer.write(clause)}`;
                 const datum = clause[0];
-                if (!Array.isArray(datum) && datum !== 'else')
-                    throw `Error: 'case' requires datum to be in a list. Given: ${Printer.stringify(datum)}`;
+                const isElseClause = isSymbolNamed(datum, 'else');
+                if (!Array.isArray(datum) && !isElseClause)
+                    throw `Error: 'case' requires datum to be in a list. Given: ${Printer.write(datum)}`;
                 if (clause.length <= 1)
                     throw `Error: 'case' requires a clause with one or more expressions.`;
-                const isMatch = datum === 'else' || datum.some((e) => e === key || (e[0] === 'string' && e[1] === key));
+                const isMatch = isElseClause || datum.some((e) => valueEqv(e, key));
                 if (!isMatch)
                     continue;
-                if (clause[1] === '=>') {
+                if (isSymbolNamed(clause[1], '=>')) {
                     if (clause.length !== 3)
                         throw `Error: 'case' requires a clause with one or more expressions.`;
                     return this.evalExpr([clause[2], this.literalExpr(key)], env);
@@ -616,7 +601,7 @@ class Interpreter {
     }
     evalDisplay(expr, env) {
         const [obj] = this.evalArgs(['any'], expr, env);
-        this.options.printer(Printer.stringify(obj));
+        this.options.printer(Printer.display(obj));
     }
     evalNewline(expr, env) {
         this.evalArgs([], expr, env);
@@ -636,29 +621,32 @@ class Interpreter {
         if (!Array.isArray(datum))
             return datum;
         if (datum.length === 2) {
-            if (datum[0] === 'unquote') {
+            if (isSymbolNamed(datum[0], 'unquote')) {
                 if (depth === 1)
                     return this.evalExpr(datum[1], env);
-                return ['unquote', this.quasiquoteEval(datum[1], env, depth - 1)];
+                return [SchemeSymbol.intern('unquote'), this.quasiquoteEval(datum[1], env, depth - 1)];
             }
-            if (datum[0] === 'unquote-splicing') {
+            if (isSymbolNamed(datum[0], 'unquote-splicing')) {
                 if (depth === 1)
                     throw "Error: 'unquote-splicing' requires a list context.";
-                return ['unquote-splicing', this.quasiquoteEval(datum[1], env, depth - 1)];
+                return [SchemeSymbol.intern('unquote-splicing'), this.quasiquoteEval(datum[1], env, depth - 1)];
             }
-            if (datum[0] === 'quasiquote')
-                return ['quasiquote', this.quasiquoteEval(datum[1], env, depth + 1)];
+            if (isSymbolNamed(datum[0], 'quasiquote'))
+                return [SchemeSymbol.intern('quasiquote'), this.quasiquoteEval(datum[1], env, depth + 1)];
         }
         const result = [];
         for (const element of datum) {
-            if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote') {
+            if (depth === 1 && Array.isArray(element) && element.length === 2 && isSymbolNamed(element[0], 'unquote')) {
                 result.push(this.evalExpr(element[1], env));
                 continue;
             }
-            if (depth === 1 && Array.isArray(element) && element.length === 2 && element[0] === 'unquote-splicing') {
+            if (depth === 1 &&
+                Array.isArray(element) &&
+                element.length === 2 &&
+                isSymbolNamed(element[0], 'unquote-splicing')) {
                 const value = this.evalExpr(element[1], env);
                 if (!Array.isArray(value))
-                    throw `Error: 'unquote-splicing' requires a list. Given: ${typeof value} ${Printer.stringify(value)}`;
+                    throw `Error: 'unquote-splicing' requires a list. Given: ${typeName(value)} ${this.argToStr(value)}`;
                 result.push(...value);
                 continue;
             }
@@ -670,13 +658,13 @@ class Interpreter {
         if (expr.length < 2)
             throw "Error: 'format' requires a pattern.";
         const form = this.mapExprList(expr.slice(1), env);
-        const isPrint = typeof form[0] === 'boolean' && form[0];
+        const isPrint = form[0] === true;
         const patternIndex = typeof form[0] === 'string' ? 0 : 1;
         const pattern = form[patternIndex];
         if (pattern === undefined)
             throw "Error: 'format' requires a pattern.";
         if (typeof pattern !== 'string')
-            throw `Error: 'format' requires a string pattern. Given: ${typeof pattern} ${this.argToStr(pattern)}`;
+            throw `Error: 'format' requires a string pattern. Given: ${typeName(pattern)} ${this.argToStr(pattern)}`;
         const values = form.slice(patternIndex + 1);
         let index = 0;
         let text = '';
@@ -686,7 +674,7 @@ class Interpreter {
                 continue;
             }
             if (i + 1 >= pattern.length)
-                throw `Error: 'format' has an incomplete placeholder.`;
+                throw "Error: 'format' has an incomplete placeholder.";
             const spec = pattern[++i];
             if (spec === '~') {
                 text += '~';
@@ -696,9 +684,12 @@ class Interpreter {
                 text += '\n';
                 continue;
             }
+            if (spec !== 'S' && spec !== 's' && spec !== 'A' && spec !== 'a')
+                throw `Error: 'format' has an unknown placeholder: ~${spec}`;
             if (index >= values.length)
-                throw `Error: 'format' has not enough arguments for the pattern.`;
-            text += Printer.stringify(values[index++]);
+                throw "Error: 'format' has not enough arguments for the pattern.";
+            const value = values[index++];
+            text += spec === 'S' || spec === 's' ? Printer.write(value) : Printer.display(value);
         }
         if (!isPrint)
             return text;
@@ -709,9 +700,10 @@ class Interpreter {
         const maxLen = 500;
         const envDumpList = [];
         for (let i = Math.min(env.length - 1, 20); i > -1; --i) {
-            const envText = Printer.stringify(env[i][1]);
+            const keyText = isSymbol(env[i][0]) ? env[i][0].name : String(env[i][0]);
+            const envText = Printer.write(env[i][1]);
             const textLine = envText.length > maxLen ? envText.slice(0, maxLen) + '...' : envText;
-            envDumpList.push(`${env[i][0]} = ${textLine}`);
+            envDumpList.push(`${keyText} = ${textLine}`);
         }
         this.options.printer(`Environment:\n${envDumpList.join('\n')}\n`);
     }
@@ -724,7 +716,7 @@ class Interpreter {
         if (expr.length < 2)
             throw `Error: 'error' requires at least 1 argument. Given: 0 arguments`;
         const args = this.mapExprList(expr.slice(1), env);
-        throw args.map((arg) => Printer.stringify(arg)).join(' ');
+        throw args.map((arg) => Printer.display(arg)).join(' ');
     }
     evalParse(expr, env) {
         const [scr] = this.evalArgs(['string'], expr, env);
@@ -732,27 +724,31 @@ class Interpreter {
     }
     evalEval(expr, env) {
         const [obj] = this.evalArgs(['any'], expr, env);
-        return this.evalCodeTree(obj, this.options);
+        if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0]))
+            return this.evalExprList(obj, []);
+        return this.evalExpr(obj, []);
     }
     dumpExpression(expr) {
-        this.options.printer(`Expression:\n${Printer.stringify(expr)}\n`);
+        this.options.printer(`Expression:\n${Printer.write(expr)}\n`);
     }
     assertArity(expr, argsCount, optionalCount) {
+        const formName = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
         const argText = (count) => (count === 1 ? '1 argument' : count + ' arguments');
         if (optionalCount === 0 && expr.length !== argsCount + 1)
-            throw `Error: '${expr[0]}' requires ${argText(argsCount)}. Given: ${argText(expr.length - 1)}`;
+            throw `Error: '${formName}' requires ${argText(argsCount)}. Given: ${argText(expr.length - 1)}`;
         if (optionalCount !== 0 && (expr.length - 1 < argsCount - optionalCount || expr.length - 1 > argsCount)) {
-            throw (`Error: '${expr[0]}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
+            throw (`Error: '${formName}' requires from ${argText(argsCount - optionalCount)} to ${argText(argsCount)}.` +
                 ` Given: ${argText(expr.length - 1)}`);
         }
     }
     assertArgType(name, arg, argType) {
+        const formName = isSymbol(name) ? name.name : String(name);
         if (!this.assertType(arg, argType))
-            throw `Error: '${name}' requires ${argType}. Given: ${typeof arg} ${this.argToStr(arg)}`;
+            throw `Error: '${formName}' requires ${argType}. Given: ${typeName(arg)} ${this.argToStr(arg)}`;
     }
     argToStr(arg) {
         const maxLength = 25;
-        const argText = Printer.stringify(arg);
+        const argText = Printer.display(arg);
         return argText.length > maxLength ? argText.substring(0, maxLength) + '...' : argText;
     }
 }
@@ -878,6 +874,10 @@ class LibManager {
                 return new ListLib(inter);
             case 'string-lib':
                 return new StringLib(inter);
+            case 'char-lib':
+                return new CharLib(inter);
+            case 'symbol-lib':
+                return new SymbolLib(inter);
             default:
                 throw `Error: Unknown lib: ${libName}`;
         }
@@ -928,7 +928,7 @@ class LibManager {
 }
 class Options {
     printer = console.log;
-    libs = ['core-lib', 'ext-lib', 'list-lib', 'string-lib'];
+    libs = ['core-lib', 'ext-lib', 'list-lib', 'string-lib', 'char-lib', 'symbol-lib'];
     extContext = this;
     extFunctions = {};
     constructor() { }
@@ -945,12 +945,19 @@ class Options {
         return evalOptions;
     }
 }
+class StringToken {
+    value;
+    constructor(value) {
+        this.value = value;
+    }
+}
 class Parser {
     isOpenParen = (ch) => ['(', '[', '{'].includes(ch);
     isCloseParen = (ch) => [')', ']', '}'].includes(ch);
-    isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', "'", '`', ','].includes(ch);
+    isDelimiter = (ch) => ['(', ')', '[', ']', '{', '}', "'", '`', ',', '"'].includes(ch);
     isWhiteSpace = (ch) => [' ', '\t', '\r', '\n'].includes(ch);
     isLineComment = (ch) => ch === ';';
+    isTokenTerminator = (ch) => this.isWhiteSpace(ch) || this.isDelimiter(ch) || this.isLineComment(ch);
     isTextNumber = (tx) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(tx);
     parseNumberLexeme = (tx) => {
         if (this.isTextNumber(tx))
@@ -968,7 +975,10 @@ class Parser {
         return parseInt(sign + digits, radix);
     };
     isStringToken(token) {
-        return token !== null && typeof token === 'object' && token.type === 'string';
+        return token instanceof StringToken;
+    }
+    isPunctuationToken(token) {
+        return typeof token === 'string';
     }
     parse(codeText) {
         const abbrevList = [
@@ -986,17 +996,17 @@ class Parser {
         const abbreviations = new Map(abbrevList);
         const expandDatum = (index) => {
             const token = codeList[index];
-            const fullForm = typeof token === 'string' ? abbreviations.get(token) : undefined;
+            const fullForm = this.isPunctuationToken(token) ? abbreviations.get(token) : undefined;
             if (fullForm !== undefined) {
                 const [inner, nextIndex] = expandDatum(index + 1);
-                return [['(', fullForm, ...inner, ')'], nextIndex];
+                return [['(', SchemeSymbol.intern(fullForm), ...inner, ')'], nextIndex];
             }
-            if (typeof token === 'string' && this.isOpenParen(token)) {
+            if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
                 const output = [token];
                 let i = index + 1;
                 while (i < codeList.length) {
                     const nextToken = codeList[i];
-                    if (typeof nextToken === 'string' && this.isCloseParen(nextToken)) {
+                    if (this.isPunctuationToken(nextToken) && this.isCloseParen(nextToken)) {
                         output.push(nextToken);
                         return [output, i + 1];
                     }
@@ -1017,6 +1027,172 @@ class Parser {
         }
         return result;
     }
+    readString(code, start) {
+        const chars = [];
+        let closed = false;
+        let j = start + 1;
+        while (j < code.length) {
+            const c = code[j];
+            if (c === '"') {
+                closed = true;
+                ++j;
+                break;
+            }
+            if (c === '\\') {
+                const escaped = code[j + 1];
+                if (escaped === undefined)
+                    break;
+                switch (escaped) {
+                    case 'a':
+                        chars.push('\x07');
+                        j += 2;
+                        break;
+                    case 'b':
+                        chars.push('\b');
+                        j += 2;
+                        break;
+                    case 't':
+                        chars.push('\t');
+                        j += 2;
+                        break;
+                    case 'n':
+                        chars.push('\n');
+                        j += 2;
+                        break;
+                    case 'r':
+                        chars.push('\r');
+                        j += 2;
+                        break;
+                    case '"':
+                        chars.push('"');
+                        j += 2;
+                        break;
+                    case '\\':
+                        chars.push('\\');
+                        j += 2;
+                        break;
+                    case '|':
+                        chars.push('|');
+                        j += 2;
+                        break;
+                    case 'x': {
+                        let k = j + 2;
+                        let hex = '';
+                        while (k < code.length && /[0-9a-fA-F]/.test(code[k])) {
+                            hex += code[k];
+                            ++k;
+                        }
+                        if (hex.length === 0 || code[k] !== ';')
+                            throw 'Invalid hex string escape!';
+                        chars.push(new SchemeChar(parseInt(hex, 16)).value);
+                        j = k + 1;
+                        break;
+                    }
+                    default:
+                        throw `Unknown string escape sequence: \\${escaped}`;
+                }
+                continue;
+            }
+            chars.push(c);
+            ++j;
+        }
+        if (!closed)
+            throw 'Unterminated string!';
+        return [chars.join(''), j];
+    }
+    readCharLiteral(code, start) {
+        const j = start + 2;
+        if (j >= code.length)
+            throw 'Unterminated character literal!';
+        const firstCodePoint = code.codePointAt(j);
+        const firstChar = String.fromCodePoint(firstCodePoint);
+        if (this.isWhiteSpace(firstChar))
+            throw 'Invalid character literal!';
+        if (this.isTokenTerminator(firstChar))
+            return [new SchemeChar(firstCodePoint), j + firstChar.length];
+        let k = j;
+        while (k < code.length && !this.isTokenTerminator(code[k]))
+            ++k;
+        const lexeme = code.slice(j, k);
+        const chars = Array.from(lexeme);
+        if (chars.length === 1)
+            return [new SchemeChar(chars[0].codePointAt(0)), k];
+        const lower = lexeme.toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(CHAR_NAME_TO_CODE, lower))
+            return [new SchemeChar(CHAR_NAME_TO_CODE[lower]), k];
+        if ((lexeme[0] === 'x' || lexeme[0] === 'X') && /^[0-9a-fA-F]+$/.test(lexeme.slice(1)))
+            return [new SchemeChar(parseInt(lexeme.slice(1), 16)), k];
+        throw `Unknown character name: #\\${lexeme}`;
+    }
+    readPipeSymbol(code, start) {
+        const chars = [];
+        let closed = false;
+        let j = start + 1;
+        while (j < code.length) {
+            const c = code[j];
+            if (c === '|') {
+                closed = true;
+                ++j;
+                break;
+            }
+            if (c === '\\') {
+                const escaped = code[j + 1];
+                if (escaped === undefined)
+                    break;
+                switch (escaped) {
+                    case 'a':
+                        chars.push('\x07');
+                        j += 2;
+                        break;
+                    case 'b':
+                        chars.push('\b');
+                        j += 2;
+                        break;
+                    case 't':
+                        chars.push('\t');
+                        j += 2;
+                        break;
+                    case 'n':
+                        chars.push('\n');
+                        j += 2;
+                        break;
+                    case 'r':
+                        chars.push('\r');
+                        j += 2;
+                        break;
+                    case '|':
+                        chars.push('|');
+                        j += 2;
+                        break;
+                    case '\\':
+                        chars.push('\\');
+                        j += 2;
+                        break;
+                    case 'x': {
+                        let k = j + 2;
+                        let hex = '';
+                        while (k < code.length && /[0-9a-fA-F]/.test(code[k])) {
+                            hex += code[k];
+                            ++k;
+                        }
+                        if (hex.length === 0 || code[k] !== ';')
+                            throw 'Invalid hex symbol escape!';
+                        chars.push(new SchemeChar(parseInt(hex, 16)).value);
+                        j = k + 1;
+                        break;
+                    }
+                    default:
+                        throw `Unknown symbol escape sequence: \\${escaped}`;
+                }
+                continue;
+            }
+            chars.push(c);
+            ++j;
+        }
+        if (!closed)
+            throw 'Unterminated symbol!';
+        return [SchemeSymbol.intern(chars.join('')), j];
+    }
     tokenize(code) {
         const output = [];
         let lexeme = '';
@@ -1024,16 +1200,16 @@ class Parser {
             if (lexeme === '')
                 return;
             const numberValue = this.parseNumberLexeme(lexeme);
-            const value = numberValue !== null
-                ? numberValue
-                : lexeme === '#t'
-                    ? true
-                    : lexeme === '#f'
-                        ? false
-                        : lexeme === 'λ'
-                            ? 'lambda'
-                            : lexeme;
-            output.push(value);
+            if (numberValue !== null)
+                output.push(numberValue);
+            else if (lexeme === '#t')
+                output.push(true);
+            else if (lexeme === '#f')
+                output.push(false);
+            else if (lexeme === 'λ')
+                output.push(SchemeSymbol.intern('lambda'));
+            else
+                output.push(SchemeSymbol.intern(lexeme));
             lexeme = '';
         };
         let i = 0;
@@ -1041,48 +1217,23 @@ class Parser {
             const ch = code[i];
             if (ch === '"') {
                 flushLexeme();
-                const chars = [];
-                let closed = false;
-                let j = i + 1;
-                while (j < code.length) {
-                    const c = code[j];
-                    if (c === '\\') {
-                        const escaped = code[j + 1];
-                        if (escaped === undefined)
-                            break;
-                        switch (escaped) {
-                            case 'n':
-                                chars.push('\n');
-                                break;
-                            case 't':
-                                chars.push('\t');
-                                break;
-                            case 'r':
-                                chars.push('\r');
-                                break;
-                            default:
-                                chars.push(escaped);
-                        }
-                        j += 2;
-                        continue;
-                    }
-                    if (c === '"') {
-                        if (code[j + 1] === '"') {
-                            chars.push('"');
-                            j += 2;
-                            continue;
-                        }
-                        closed = true;
-                        ++j;
-                        break;
-                    }
-                    chars.push(c);
-                    ++j;
-                }
-                if (!closed)
-                    throw 'Unterminated string!';
-                output.push({ type: 'string', value: chars.join('') });
-                i = j;
+                const [value, nextIndex] = this.readString(code, i);
+                output.push(new StringToken(value));
+                i = nextIndex;
+                continue;
+            }
+            if (ch === '#' && code[i + 1] === '\\') {
+                flushLexeme();
+                const [charValue, nextIndex] = this.readCharLiteral(code, i);
+                output.push(charValue);
+                i = nextIndex;
+                continue;
+            }
+            if (ch === '|') {
+                flushLexeme();
+                const [symbolValue, nextIndex] = this.readPipeSymbol(code, i);
+                output.push(symbolValue);
+                i = nextIndex;
                 continue;
             }
             if (this.isLineComment(ch)) {
@@ -1141,7 +1292,7 @@ class Parser {
             const curr = input[i];
             const next = input[i + 1];
             if (curr === abbrevChar && !this.isOpenParen(next) && next !== abbrevChar) {
-                output.push('(', fullForm, next, ')');
+                output.push('(', SchemeSymbol.intern(fullForm), next, ')');
                 ++i;
             }
             else {
@@ -1156,7 +1307,7 @@ class Parser {
             const curr = input[i];
             const next = input[i + 1];
             if (!flag && curr === abbrevChar && this.isOpenParen(next)) {
-                output.push('(', fullForm);
+                output.push('(', SchemeSymbol.intern(fullForm));
                 flag = true;
                 continue;
             }
@@ -1177,16 +1328,16 @@ class Parser {
         const stack = [root];
         for (const token of input) {
             if (this.isStringToken(token)) {
-                stack[stack.length - 1].push(['string', token.value]);
+                stack[stack.length - 1].push(token.value);
                 continue;
             }
-            if (typeof token === 'string' && this.isOpenParen(token)) {
+            if (this.isPunctuationToken(token) && this.isOpenParen(token)) {
                 const list = [];
                 stack[stack.length - 1].push(list);
                 stack.push(list);
                 continue;
             }
-            if (typeof token === 'string' && this.isCloseParen(token)) {
+            if (this.isPunctuationToken(token) && this.isCloseParen(token)) {
                 stack.pop();
                 continue;
             }
@@ -1206,7 +1357,7 @@ class Parser {
         };
         const stack = [];
         for (const token of codeList) {
-            if (typeof token !== 'string')
+            if (!this.isPunctuationToken(token))
                 continue;
             if (this.isOpenParen(token)) {
                 stack.push(token);
@@ -1225,79 +1376,117 @@ class Parser {
 if (typeof module === 'object')
     module.exports.Parser = Parser;
 class Printer {
-    static stringify(input) {
-        const texts = [];
-        const isOpenParen = (c) => ['{', '[', '('].includes(c);
-        const isQuoteAbbrev = (c) => c === "'";
-        const lastChar = () => texts[texts.length - 1][texts[texts.length - 1].length - 1];
-        const space = () => texts[texts.length - 1].length === 0 || isOpenParen(lastChar()) || isQuoteAbbrev(lastChar()) ? '' : ' ';
-        function printClosure(closure) {
-            texts.push('lambda (');
-            if (Array.isArray(closure[1]))
-                loop(closure[1]);
-            else
-                texts.push(String(closure[1]));
-            texts.push(')');
-            loop(closure[2]);
+    static escapeString(text) {
+        let result = '"';
+        for (const ch of text) {
+            const codePoint = ch.codePointAt(0);
+            switch (ch) {
+                case '"':
+                    result += '\\"';
+                    break;
+                case '\\':
+                    result += '\\\\';
+                    break;
+                case '\x07':
+                    result += '\\a';
+                    break;
+                case '\b':
+                    result += '\\b';
+                    break;
+                case '\t':
+                    result += '\\t';
+                    break;
+                case '\n':
+                    result += '\\n';
+                    break;
+                case '\r':
+                    result += '\\r';
+                    break;
+                default:
+                    result += codePoint < 0x20 || codePoint === 0x7f ? `\\x${codePoint.toString(16)};` : ch;
+            }
         }
-        function printQuote(obj) {
-            if (Array.isArray(obj)) {
-                texts.push(space() + "'(");
-                loop(obj);
-                texts.push(')');
-            }
-            else {
-                texts.push(space() + "'" + obj);
+        return result + '"';
+    }
+    static escapeSymbol(name) {
+        if (isPlainSymbolName(name))
+            return name;
+        let result = '|';
+        for (const ch of name) {
+            const codePoint = ch.codePointAt(0);
+            switch (ch) {
+                case '|':
+                    result += '\\|';
+                    break;
+                case '\\':
+                    result += '\\\\';
+                    break;
+                case '\x07':
+                    result += '\\a';
+                    break;
+                case '\b':
+                    result += '\\b';
+                    break;
+                case '\t':
+                    result += '\\t';
+                    break;
+                case '\n':
+                    result += '\\n';
+                    break;
+                case '\r':
+                    result += '\\r';
+                    break;
+                default:
+                    result += codePoint < 0x20 || codePoint === 0x7f ? `\\x${codePoint.toString(16)};` : ch;
             }
         }
-        function loop(lst) {
-            if (lst.length === 0)
-                return;
-            const element = lst[0];
-            if (element === 'closure') {
-                printClosure(lst);
-                return;
-            }
-            if (Array.isArray(element)) {
-                if (element[0] === 'string') {
-                    texts.push(space() + '"' + element[1] + '"');
-                }
-                else if (element[0] === 'quote') {
-                    printQuote(element[1]);
-                }
-                else {
-                    texts.push(space() + '(');
-                    loop(element);
-                    texts.push(')');
-                }
-            }
-            else {
-                const val = String(element);
-                const finalVal = val === 'true' ? '#t' : val === 'false' ? '#f' : val;
-                texts.push(space() + finalVal);
-            }
-            loop(lst.slice(1));
-        }
-        const type = typeof input;
+        return result + '|';
+    }
+    static writeChar(char) {
+        const name = CHAR_CODE_TO_NAME[char.codePoint];
+        if (name !== undefined)
+            return `#\\${name}`;
+        if (char.codePoint < 0x20 || char.codePoint === 0x7f)
+            return `#\\x${char.codePoint.toString(16)}`;
+        return `#\\${char.value}`;
+    }
+    static formatValue(input, displayMode) {
         if (input === undefined)
             return 'undefined';
         if (input === null)
-            return `'()`;
-        if (type === 'boolean')
+            return '#<unspecified>';
+        if (typeof input === 'boolean')
             return input ? '#t' : '#f';
-        if (type === 'number')
+        if (typeof input === 'number')
             return String(input);
-        if (type === 'string')
-            return input;
+        if (typeof input === 'string')
+            return displayMode ? input : Printer.escapeString(input);
+        if (isChar(input))
+            return displayMode ? input.value : Printer.writeChar(input);
+        if (isSymbol(input))
+            return Printer.escapeSymbol(input.name);
+        if (isClosure(input))
+            return '#<procedure>';
+        if (isBuiltinProc(input))
+            return `#<procedure:${input.name}>`;
+        if (isMultipleValues(input))
+            return `#<values ${input.values.map((v) => Printer.formatValue(v, false)).join(' ')}>`;
         if (Array.isArray(input)) {
-            if (input.length === 0)
-                return '()';
-            texts.push('(');
-            loop(input);
-            texts.push(')');
-            return texts.join('');
+            const parts = input.map((item) => Printer.formatValue(item, displayMode));
+            return `(${parts.join(' ')})`;
         }
-        return JSON.stringify(input) ?? String(input);
+        if (isLiteralExpr(input))
+            return Printer.formatValue(input.value, displayMode);
+        return String(input);
+    }
+    static write(input) {
+        return Printer.formatValue(input, false);
+    }
+    static display(input) {
+        return Printer.formatValue(input, true);
+    }
+    static stringify(input) {
+        return Printer.write(input);
     }
 }
 if (typeof module === 'object')
@@ -1322,6 +1511,337 @@ class Schemy {
 }
 if (typeof module === 'object')
     module.exports.Schemy = Schemy;
+class SchemeSymbol {
+    static pool = new Map();
+    name;
+    constructor(name) {
+        this.name = name;
+    }
+    static intern(name) {
+        let symbol = SchemeSymbol.pool.get(name);
+        if (symbol === undefined) {
+            symbol = new SchemeSymbol(name);
+            SchemeSymbol.pool.set(name, symbol);
+        }
+        return symbol;
+    }
+    toString() {
+        return this.name;
+    }
+}
+class SchemeChar {
+    codePoint;
+    value;
+    constructor(codePoint) {
+        if (!Number.isInteger(codePoint) ||
+            codePoint < 0 ||
+            codePoint > 0x10ffff ||
+            (codePoint >= 0xd800 && codePoint <= 0xdfff))
+            throw `Error: Invalid character code point: ${codePoint}`;
+        this.codePoint = codePoint;
+        this.value = String.fromCodePoint(codePoint);
+    }
+    static fromString(text) {
+        if (text.length === 0)
+            throw 'Error: Empty character literal.';
+        return new SchemeChar(text.codePointAt(0));
+    }
+    toString() {
+        return this.value;
+    }
+}
+class Closure {
+    params;
+    body;
+    env;
+    constructor(params, body, env) {
+        this.params = params;
+        this.body = body;
+        this.env = env;
+    }
+}
+class BuiltinProc {
+    static pool = new Map();
+    name;
+    constructor(name) {
+        this.name = name;
+    }
+    static intern(name) {
+        let proc = BuiltinProc.pool.get(name);
+        if (proc === undefined) {
+            proc = new BuiltinProc(name);
+            BuiltinProc.pool.set(name, proc);
+        }
+        return proc;
+    }
+    toString() {
+        return `#<procedure:${this.name}>`;
+    }
+}
+class MultipleValues {
+    values;
+    constructor(values) {
+        this.values = values;
+    }
+}
+class LiteralExpr {
+    value;
+    constructor(value) {
+        this.value = value;
+    }
+}
+const CHAR_NAME_TO_CODE = {
+    alarm: 0x07,
+    backspace: 0x08,
+    delete: 0x7f,
+    escape: 0x1b,
+    newline: 0x0a,
+    null: 0x00,
+    nul: 0x00,
+    return: 0x0d,
+    space: 0x20,
+    tab: 0x09
+};
+const CHAR_CODE_TO_NAME = {
+    0x07: 'alarm',
+    0x08: 'backspace',
+    0x7f: 'delete',
+    0x1b: 'escape',
+    0x0a: 'newline',
+    0x00: 'null',
+    0x0d: 'return',
+    0x20: 'space',
+    0x09: 'tab'
+};
+function isSymbol(value) {
+    return value instanceof SchemeSymbol;
+}
+function isChar(value) {
+    return value instanceof SchemeChar;
+}
+function isClosure(value) {
+    return value instanceof Closure;
+}
+function isBuiltinProc(value) {
+    return value instanceof BuiltinProc;
+}
+function isMultipleValues(value) {
+    return value instanceof MultipleValues;
+}
+function isLiteralExpr(value) {
+    return value instanceof LiteralExpr;
+}
+function isSymbolNamed(value, name) {
+    return value instanceof SchemeSymbol && value.name === name;
+}
+function typeName(value) {
+    if (value === undefined)
+        return 'undefined';
+    if (value === null)
+        return 'null';
+    if (isSymbol(value))
+        return 'symbol';
+    if (isChar(value))
+        return 'char';
+    if (isClosure(value) || isBuiltinProc(value))
+        return 'procedure';
+    if (isMultipleValues(value))
+        return 'values';
+    if (Array.isArray(value))
+        return 'list';
+    return typeof value;
+}
+function valueEq(obj1, obj2) {
+    if (obj1 === obj2)
+        return true;
+    if (isSymbol(obj1) && isSymbol(obj2))
+        return obj1.name === obj2.name;
+    if (isChar(obj1) && isChar(obj2))
+        return obj1.codePoint === obj2.codePoint;
+    return Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0;
+}
+function valueEqv(obj1, obj2) {
+    return valueEq(obj1, obj2);
+}
+function valueEqual(obj1, obj2) {
+    if (valueEqv(obj1, obj2))
+        return true;
+    if (!Array.isArray(obj1) || !Array.isArray(obj2))
+        return false;
+    if (obj1.length !== obj2.length)
+        return false;
+    for (let i = 0; i < obj1.length; ++i)
+        if (!valueEqual(obj1[i], obj2[i]))
+            return false;
+    return true;
+}
+function isPlainSymbolName(name) {
+    if (name.length === 0)
+        return false;
+    if (name === 'λ')
+        return false;
+    if (name.startsWith('#'))
+        return false;
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(name))
+        return false;
+    if (/[\s()[\]{}'`,";|\\]/.test(name))
+        return false;
+    return true;
+}
+if (typeof module === 'object') {
+    module.exports.SchemeSymbol = SchemeSymbol;
+    module.exports.SchemeChar = SchemeChar;
+    module.exports.Closure = Closure;
+    module.exports.BuiltinProc = BuiltinProc;
+    module.exports.MultipleValues = MultipleValues;
+    module.exports.LiteralExpr = LiteralExpr;
+    module.exports.isSymbol = isSymbol;
+    module.exports.isChar = isChar;
+    module.exports.typeName = typeName;
+    module.exports.valueEq = valueEq;
+    module.exports.valueEqv = valueEqv;
+    module.exports.valueEqual = valueEqual;
+}
+class CharLib {
+    inter;
+    methods = {
+        'char=?': this.charEqual,
+        'char<?': this.charLower,
+        'char>?': this.charGreater,
+        'char<=?': this.charLowerOrEqual,
+        'char>=?': this.charGreaterOrEqual,
+        'char-ci=?': this.charCaseInsensitiveEqual,
+        'char-ci<?': this.charCaseInsensitiveLower,
+        'char-ci>?': this.charCaseInsensitiveGreater,
+        'char-ci<=?': this.charCaseInsensitiveLowerOrEqual,
+        'char-ci>=?': this.charCaseInsensitiveGreaterOrEqual,
+        'char->integer': this.charToInteger,
+        'integer->char': this.integerToChar,
+        'char->string': this.charToString,
+        'char-upcase': this.charUpcase,
+        'char-downcase': this.charDowncase,
+        'char-alphabetic?': this.charAlphabetic,
+        'char-numeric?': this.charNumeric,
+        'char-whitespace?': this.charWhitespace,
+        'char-upper-case?': this.charUpperCase,
+        'char-lower-case?': this.charLowerCase
+    };
+    builtinFunc;
+    builtinHash = {};
+    constructor(interpreter) {
+        this.inter = interpreter;
+        this.builtinFunc = Object.keys(this.methods);
+        for (const func of this.builtinFunc)
+            this.builtinHash[func] = true;
+    }
+    libEvalExpr(expr, env) {
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
+    }
+    requireChar(form, value) {
+        if (!isChar(value))
+            throw `Error: '${form}' requires char. Given: ${typeName(value)} ${Printer.display(value)}`;
+        return value;
+    }
+    compareChars(form, expr, env, foldCase, compare) {
+        if (expr.length - 1 < 2) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: '${form}' requires at least 2 arguments. Given: ${givenText}`;
+        }
+        const chars = this.inter
+            .mapExprList(expr.slice(1), env)
+            .map((value) => this.requireChar(form, value));
+        const codes = chars.map((char) => {
+            if (!foldCase)
+                return char.codePoint;
+            const folded = char.value.toLowerCase();
+            return folded.codePointAt(0);
+        });
+        for (let i = 0; i < codes.length - 1; ++i)
+            if (!compare(codes[i], codes[i + 1]))
+                return false;
+        return true;
+    }
+    charEqual(expr, env) {
+        return this.compareChars('char=?', expr, env, false, (a, b) => a === b);
+    }
+    charLower(expr, env) {
+        return this.compareChars('char<?', expr, env, false, (a, b) => a < b);
+    }
+    charGreater(expr, env) {
+        return this.compareChars('char>?', expr, env, false, (a, b) => a > b);
+    }
+    charLowerOrEqual(expr, env) {
+        return this.compareChars('char<=?', expr, env, false, (a, b) => a <= b);
+    }
+    charGreaterOrEqual(expr, env) {
+        return this.compareChars('char>=?', expr, env, false, (a, b) => a >= b);
+    }
+    charCaseInsensitiveEqual(expr, env) {
+        return this.compareChars('char-ci=?', expr, env, true, (a, b) => a === b);
+    }
+    charCaseInsensitiveLower(expr, env) {
+        return this.compareChars('char-ci<?', expr, env, true, (a, b) => a < b);
+    }
+    charCaseInsensitiveGreater(expr, env) {
+        return this.compareChars('char-ci>?', expr, env, true, (a, b) => a > b);
+    }
+    charCaseInsensitiveLowerOrEqual(expr, env) {
+        return this.compareChars('char-ci<=?', expr, env, true, (a, b) => a <= b);
+    }
+    charCaseInsensitiveGreaterOrEqual(expr, env) {
+        return this.compareChars('char-ci>=?', expr, env, true, (a, b) => a >= b);
+    }
+    charToInteger(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return char.codePoint;
+    }
+    integerToChar(expr, env) {
+        const [codePoint] = this.inter.evalArgs(['number'], expr, env);
+        if (!Number.isInteger(codePoint))
+            throw `Error: 'integer->char' requires an integer. Given: ${codePoint}`;
+        return new SchemeChar(codePoint);
+    }
+    charToString(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return char.value;
+    }
+    mapCharCase(form, expr, env, toUpper) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        const mapped = toUpper ? char.value.toUpperCase() : char.value.toLowerCase();
+        const chars = Array.from(mapped);
+        if (chars.length !== 1)
+            return char;
+        return new SchemeChar(chars[0].codePointAt(0));
+    }
+    charUpcase(expr, env) {
+        return this.mapCharCase('char-upcase', expr, env, true);
+    }
+    charDowncase(expr, env) {
+        return this.mapCharCase('char-downcase', expr, env, false);
+    }
+    charAlphabetic(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return /^\p{L}$/u.test(char.value);
+    }
+    charNumeric(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return /^\p{Nd}$/u.test(char.value);
+    }
+    charWhitespace(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return /^\s$/u.test(char.value);
+    }
+    charUpperCase(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return /^\p{Lu}$/u.test(char.value);
+    }
+    charLowerCase(expr, env) {
+        const [char] = this.inter.evalArgs(['char'], expr, env);
+        return /^\p{Ll}$/u.test(char.value);
+    }
+}
 class CoreLib {
     inter;
     methods = {
@@ -1329,6 +1849,8 @@ class CoreLib {
         'boolean?': this.isBoolean,
         'number?': this.isNumber,
         'string?': this.isString,
+        'symbol?': this.isSymbol,
+        'char?': this.isChar,
         'null?': this.isNull,
         'pair?': this.isPair,
         'list?': this.isList,
@@ -1356,6 +1878,7 @@ class CoreLib {
         '<': this.numLower,
         '<=': this.numLowerOrEqual,
         'eq?': this.isEq,
+        'eqv?': this.isEqv,
         'equal?': this.isEqual,
         not: this.not,
         'procedure?': this.isProcedure,
@@ -1370,7 +1893,8 @@ class CoreLib {
             this.builtinHash[func] = true;
     }
     libEvalExpr(expr, env) {
-        return this.methods[expr[0]].call(this, expr, env);
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
     }
     isAtom(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
@@ -1387,6 +1911,14 @@ class CoreLib {
     isString(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
         return typeof obj === 'string';
+    }
+    isSymbol(expr, env) {
+        const [obj] = this.inter.evalArgs(['any'], expr, env);
+        return isSymbol(obj);
+    }
+    isChar(expr, env) {
+        const [obj] = this.inter.evalArgs(['any'], expr, env);
+        return isChar(obj);
     }
     isNull(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
@@ -1405,7 +1937,7 @@ class CoreLib {
         for (let i = 1; i < expr.length; ++i) {
             const num = this.inter.evalExpr(expr[i], env);
             if (typeof num !== 'number')
-                throw `Error: '+' requires number. Given: ${typeof num} ${Printer.stringify(num)}`;
+                throw `Error: '+' requires number. Given: ${typeName(num)} ${Printer.display(num)}`;
             sum += num;
         }
         return sum;
@@ -1419,7 +1951,7 @@ class CoreLib {
         for (let i = 1; i < expr.length; ++i) {
             const num = this.inter.evalExpr(expr[i], env);
             if (typeof num !== 'number')
-                throw `Error: '*' requires number. Given: ${typeof num} ${Printer.stringify(num)}`;
+                throw `Error: '*' requires number. Given: ${typeName(num)} ${Printer.display(num)}`;
             res *= num;
         }
         return res;
@@ -1484,7 +2016,7 @@ class CoreLib {
         const nums = this.inter.mapExprList(expr.slice(1), env);
         for (const num of nums)
             if (typeof num !== 'number')
-                throw `Error: '${form}' requires number. Given: ${typeof num} ${Printer.stringify(num)}`;
+                throw `Error: '${form}' requires number. Given: ${typeName(num)} ${Printer.display(num)}`;
         return fn(...nums);
     }
     expt(expr, env) {
@@ -1521,13 +2053,15 @@ class CoreLib {
     }
     isEq(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
-        return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0);
+        return valueEq(obj1, obj2);
+    }
+    isEqv(expr, env) {
+        const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
+        return valueEqv(obj1, obj2);
     }
     isEqual(expr, env) {
         const [obj1, obj2] = this.inter.evalArgs(['any', 'any'], expr, env);
-        return Array.isArray(obj1) || Array.isArray(obj2)
-            ? Printer.stringify(obj1) === Printer.stringify(obj2)
-            : obj1 === obj2;
+        return valueEqual(obj1, obj2);
     }
     not(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
@@ -1535,12 +2069,12 @@ class CoreLib {
     }
     isProcedure(expr, env) {
         const [obj] = this.inter.evalArgs(['any'], expr, env);
-        return this.inter.isProcedure(obj, env);
+        return this.inter.isProcedure(obj);
     }
     callWithValues(expr, env) {
         this.inter.assertArity(expr, 2, 0);
         const produced = this.inter.evalExpr([expr[1]], env);
-        const values = Array.isArray(produced) && produced[0] === 'values' ? produced.slice(1) : [produced];
+        const values = isMultipleValues(produced) ? produced.values : [produced];
         return this.inter.evalExpr([expr[2], ...values.map((value) => this.inter.literalExpr(value))], env);
     }
 }
@@ -1556,7 +2090,7 @@ class ExtLib {
         }
     }
     libEvalExpr(expr, env) {
-        const funcName = expr[0];
+        const funcName = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
         const argsList = this.inter.mapExprList(expr.slice(1), env);
         return this.inter.options.extFunctions[funcName].apply(this.inter.options.extContext, argsList);
     }
@@ -1603,7 +2137,8 @@ class ListLib {
         }
     }
     libEvalExpr(expr, env) {
-        return this.methods[expr[0]].call(this, expr, env);
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
     }
     list(expr, env) {
         if (expr.length === 1)
@@ -1617,55 +2152,55 @@ class ListLib {
     car(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length === 0)
-            throw `Error in 'car': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'car': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[0];
     }
     cdr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length === 0)
-            throw `Error in 'cdr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'cdr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj.slice(1);
     }
     caar(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
-            throw `Error in 'caar': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'caar': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[0][0];
     }
     cdar(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || !Array.isArray(obj[0]) || obj[0].length === 0)
-            throw `Error in 'cdar': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'cdar': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[0].slice(1);
     }
     cadr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length < 2)
-            throw `Error in 'cadr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'cadr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[1];
     }
     cddr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length < 2)
-            throw `Error in 'cddr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'cddr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj.slice(2);
     }
     caddr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length < 3)
-            throw `Error in 'caddr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'caddr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[2];
     }
     cadddr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length < 4)
-            throw `Error in 'cadddr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'cadddr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[3];
     }
     caddddr(expr, env) {
         const [obj] = this.inter.evalArgs(['list'], expr, env);
         if (!Array.isArray(obj) || obj.length < 5)
-            throw `Error in 'caddddr': Incorrect list structure: ${Printer.stringify(obj)}`;
+            throw `Error in 'caddddr': Incorrect list structure: ${Printer.write(obj)}`;
         return obj[4];
     }
     append(expr, env) {
@@ -1675,7 +2210,7 @@ class ListLib {
         let result = items[0];
         for (let i = 1; i < items.length; ++i) {
             if (!Array.isArray(result))
-                throw `Error: 'append' requires list. Given: ${typeof result} ${Printer.stringify(result)}`;
+                throw `Error: 'append' requires list. Given: ${typeName(result)} ${Printer.display(result)}`;
             const item = items[i];
             result = result.length === 0 ? item : result.concat(item);
         }
@@ -1737,7 +2272,7 @@ class ListLib {
         for (let i = 2; i < expr.length; ++i) {
             const list = this.inter.evalExpr(expr[i], env);
             if (!Array.isArray(list))
-                throw `Error: '${form}' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`;
+                throw `Error: '${form}' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`;
             lists.push(list);
         }
         const length = lists[0].length;
@@ -1750,7 +2285,7 @@ class ListLib {
         const proc = expr[1];
         const list = this.inter.evalExpr(expr[2], env);
         if (!Array.isArray(list))
-            throw `Error: 'filter' requires a list. Given: ${typeof list} ${Printer.stringify(list)}`;
+            throw `Error: 'filter' requires a list. Given: ${typeName(list)} ${Printer.display(list)}`;
         const result = [];
         for (const item of list) {
             const itemExpr = this.inter.literalExpr(item);
@@ -1761,40 +2296,31 @@ class ListLib {
     }
     member(expr, env) {
         const [obj, list] = this.inter.evalArgs(['any', 'list'], expr, env);
-        const key = this.unwrapString(obj);
         for (let i = 0; i < list.length; ++i)
-            if (this.isEqual(key, this.unwrapString(list[i])))
+            if (valueEqual(obj, list[i]))
                 return list.slice(i);
         return false;
     }
     memq(expr, env) {
         const [obj, list] = this.inter.evalArgs(['any', 'list'], expr, env);
-        const key = this.unwrapString(obj);
         for (let i = 0; i < list.length; ++i)
-            if (this.isEq(key, this.unwrapString(list[i])))
+            if (valueEq(obj, list[i]))
                 return list.slice(i);
         return false;
     }
     assoc(expr, env) {
         const [key, alist] = this.inter.evalArgs(['any', 'list'], expr, env);
-        const lookup = this.unwrapString(key);
         for (const entry of alist)
-            if (Array.isArray(entry) && entry.length > 0 && this.isEqual(this.unwrapString(entry[0]), lookup))
+            if (Array.isArray(entry) && entry.length > 0 && valueEqual(entry[0], key))
                 return entry;
         return false;
     }
     assq(expr, env) {
         const [key, alist] = this.inter.evalArgs(['any', 'list'], expr, env);
-        const lookup = this.unwrapString(key);
         for (const entry of alist)
-            if (Array.isArray(entry) && entry.length > 0 && this.isEq(this.unwrapString(entry[0]), lookup))
+            if (Array.isArray(entry) && entry.length > 0 && valueEq(entry[0], key))
                 return entry;
         return false;
-    }
-    unwrapString(item) {
-        if (Array.isArray(item) && item.length === 2 && item[0] === 'string' && typeof item[1] === 'string')
-            return item[1];
-        return item;
     }
     listCopy(expr, env) {
         const [list] = this.inter.evalArgs(['list'], expr, env);
@@ -1803,7 +2329,7 @@ class ListLib {
     last(expr, env) {
         const [list] = this.inter.evalArgs(['list'], expr, env);
         if (list.length === 0)
-            throw `Error in 'last': Incorrect list structure: ${Printer.stringify(list)}`;
+            throw `Error in 'last': Incorrect list structure: ${Printer.write(list)}`;
         return list[list.length - 1];
     }
     take(expr, env) {
@@ -1816,24 +2342,20 @@ class ListLib {
         this.assertListIndex('drop', k, list.length);
         return list.slice(k);
     }
-    isEq(obj1, obj2) {
-        return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0);
-    }
-    isEqual(obj1, obj2) {
-        return Array.isArray(obj1) || Array.isArray(obj2)
-            ? Printer.stringify(obj1) === Printer.stringify(obj2)
-            : obj1 === obj2;
-    }
 }
 class StringLib {
     inter;
     methods = {
         string: this.string,
+        'make-string': this.makeString,
         'string-append': this.stringAppend,
         'string-length': this.stringLength,
         'string->number': this.stringToNumber,
+        'number->string': this.numberToString,
         'string->uppercase': this.stringToUppercase,
+        'string-upcase': this.stringToUppercase,
         'string->downcase': this.stringToDowncase,
+        'string-downcase': this.stringToDowncase,
         substring: this.substring,
         'string-ref': this.stringRef,
         'string->list': this.stringToList,
@@ -1841,7 +2363,14 @@ class StringLib {
         'string=?': this.stringEqual,
         'string<?': this.stringLower,
         'string>?': this.stringGreater,
+        'string<=?': this.stringLowerOrEqual,
+        'string>=?': this.stringGreaterOrEqual,
+        'string-copy': this.stringCopy,
         'string-ci=?': this.stringEqualCaseInsensitive,
+        'string-ci<?': this.stringCaseInsensitiveLower,
+        'string-ci>?': this.stringCaseInsensitiveGreater,
+        'string-ci<=?': this.stringCaseInsensitiveLowerOrEqual,
+        'string-ci>=?': this.stringCaseInsensitiveGreaterOrEqual,
         'string-split': this.stringSplit,
         'string-join': this.stringJoin,
         'string-trim': this.stringTrim,
@@ -1857,31 +2386,101 @@ class StringLib {
             this.builtinHash[func] = true;
     }
     libEvalExpr(expr, env) {
-        return this.methods[expr[0]].call(this, expr, env);
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
     }
-    string(expr, env) {
-        if (expr.length !== 2)
-            throw "Error: 'string' requires 1 argument. Given: " + (expr.length - 1);
-        if (typeof expr[1] === 'string')
-            return expr[1];
-        const value = this.inter.evalExpr(expr[1], env);
+    requireString(form, value) {
         if (typeof value !== 'string')
-            throw `Error: 'string' requires string. Given: ${typeof value} ${Printer.stringify(value)}`;
+            throw `Error: '${form}' requires string. Given: ${typeName(value)} ${Printer.display(value)}`;
         return value;
     }
+    requireChar(form, value) {
+        if (!isChar(value))
+            throw `Error: '${form}' requires char. Given: ${typeName(value)} ${Printer.display(value)}`;
+        return value;
+    }
+    requireInteger(form, value) {
+        if (typeof value !== 'number' || !Number.isInteger(value))
+            throw `Error: '${form}' requires integer. Given: ${typeName(value)} ${Printer.display(value)}`;
+        return value;
+    }
+    charIndex(form, value, length) {
+        const index = this.requireInteger(form, value);
+        if (index < 0 || index > length)
+            throw `Error in '${form}': Index out of range: ${index}`;
+        return index;
+    }
+    compareCodePoints(str1, str2) {
+        const chars1 = Array.from(str1);
+        const chars2 = Array.from(str2);
+        const length = Math.min(chars1.length, chars2.length);
+        for (let i = 0; i < length; ++i) {
+            const cp1 = chars1[i].codePointAt(0);
+            const cp2 = chars2[i].codePointAt(0);
+            if (cp1 !== cp2)
+                return cp1 < cp2 ? -1 : 1;
+        }
+        return chars1.length === chars2.length ? 0 : chars1.length < chars2.length ? -1 : 1;
+    }
+    string(expr, env) {
+        const args = this.inter.mapExprList(expr.slice(1), env);
+        const chars = [];
+        for (const arg of args)
+            chars.push(this.requireChar('string', arg).value);
+        return chars.join('');
+    }
+    makeString(expr, env) {
+        const [size, fill] = (this.inter.evalArgs(['number', ['char', new SchemeChar(0x20)]], expr, env));
+        if (!Number.isInteger(size) || size < 0)
+            throw `Error: 'make-string' requires a non-negative integer size. Given: ${size}`;
+        return fill.value.repeat(size);
+    }
     stringAppend(expr, env) {
-        return this.inter
-            .mapExprList(expr.slice(1), env)
-            .map(Printer.stringify)
-            .reduce((acc, e) => acc + e, '');
+        const args = this.inter.mapExprList(expr.slice(1), env);
+        let result = '';
+        for (const arg of args)
+            result += this.requireString('string-append', arg);
+        return result;
     }
     stringLength(expr, env) {
         const [str] = this.inter.evalArgs(['string'], expr, env);
-        return str.length;
+        return Array.from(str).length;
     }
     stringToNumber(expr, env) {
-        const [str] = this.inter.evalArgs(['string'], expr, env);
-        return Number(str);
+        const [str, radix] = this.inter.evalArgs(['string', ['number', 10]], expr, env);
+        if (![2, 8, 10, 16].includes(radix))
+            throw `Error: 'string->number' requires radix 2, 8, 10, or 16. Given: ${radix}`;
+        return this.parseNumberString(str, radix);
+    }
+    parseNumberString(text, radix) {
+        let tx = text;
+        let base = radix;
+        const prefixMatch = /^#([bBoOdDxX])/.exec(tx);
+        if (prefixMatch) {
+            const prefix = prefixMatch[1].toLowerCase();
+            base = prefix === 'b' ? 2 : prefix === 'o' ? 8 : prefix === 'd' ? 10 : 16;
+            tx = tx.slice(2);
+        }
+        if (base === 10 && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(tx))
+            return Number(tx);
+        const integerMatch = /^([+-]?)([0-9a-fA-F]+)$/.exec(tx);
+        if (!integerMatch)
+            return false;
+        const sign = integerMatch[1];
+        const digits = integerMatch[2];
+        const validDigits = base === 16 ? /^[0-9a-fA-F]+$/ : base === 2 ? /^[01]+$/ : base === 8 ? /^[0-7]+$/ : /^\d+$/;
+        if (!validDigits.test(digits))
+            return false;
+        const value = parseInt(digits, base);
+        return sign === '-' ? -value : value;
+    }
+    numberToString(expr, env) {
+        const [num, radix] = this.inter.evalArgs(['number', ['number', 10]], expr, env);
+        if (![2, 8, 10, 16].includes(radix))
+            throw `Error: 'number->string' requires radix 2, 8, 10, or 16. Given: ${radix}`;
+        if (radix !== 10 && !Number.isInteger(num))
+            throw `Error: 'number->string' requires an integer for radix ${radix}. Given: ${num}`;
+        return num.toString(radix);
     }
     stringToUppercase(expr, env) {
         const [str] = this.inter.evalArgs(['string'], expr, env);
@@ -1893,68 +2492,117 @@ class StringLib {
     }
     substring(expr, env) {
         const [str, start, end] = (this.inter.evalArgs(['string', 'number', 'number'], expr, env));
-        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > str.length)
+        const chars = Array.from(str);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > chars.length)
             throw `Error in 'substring': Index out of range: ${start} ${end}`;
-        return str.slice(start, end);
+        return chars.slice(start, end).join('');
     }
     stringRef(expr, env) {
         const [str, k] = this.inter.evalArgs(['string', 'number'], expr, env);
-        if (!Number.isInteger(k) || k < 0 || k >= str.length)
+        const chars = Array.from(str);
+        if (!Number.isInteger(k) || k < 0 || k >= chars.length)
             throw `Error in 'string-ref': Index out of range: ${k}`;
-        return str[k];
+        return new SchemeChar(chars[k].codePointAt(0));
     }
     stringToList(expr, env) {
-        const [str] = this.inter.evalArgs(['string'], expr, env);
-        return Array.from(str);
+        if (expr.length < 2 || expr.length > 4) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: 'string->list' requires from 1 argument to 3 arguments. Given: ${givenText}`;
+        }
+        const str = this.requireString('string->list', this.inter.evalExpr(expr[1], env));
+        const chars = Array.from(str);
+        const start = expr.length > 2 ? this.charIndex('string->list', this.inter.evalExpr(expr[2], env), chars.length) : 0;
+        const end = expr.length > 3 ? this.charIndex('string->list', this.inter.evalExpr(expr[3], env), chars.length) : chars.length;
+        if (end < start)
+            throw `Error in 'string->list': Index out of range: ${start} ${end}`;
+        return chars.slice(start, end).map((ch) => new SchemeChar(ch.codePointAt(0)));
     }
     listToString(expr, env) {
         const [list] = this.inter.evalArgs(['list'], expr, env);
         const parts = [];
         for (const item of list) {
-            const str = this.itemToString(item);
-            if (str === null)
-                throw `Error: 'list->string' requires a list of strings. Given: ${Printer.stringify(list)}`;
-            parts.push(str);
+            const char = this.requireChar('list->string', item);
+            parts.push(char.value);
         }
         return parts.join('');
     }
+    requireStrings(form, expr, env, minimum) {
+        if (expr.length - 1 < minimum) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: '${form}' requires at least ${minimum} arguments. Given: ${givenText}`;
+        }
+        return this.inter.mapExprList(expr.slice(1), env).map((value) => this.requireString(form, value));
+    }
+    compareStrings(form, expr, env, test) {
+        const strings = this.requireStrings(form, expr, env, 2);
+        for (let i = 0; i < strings.length - 1; ++i)
+            if (!test(this.compareCodePoints(strings[i], strings[i + 1])))
+                return false;
+        return true;
+    }
     stringEqual(expr, env) {
-        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
-        return str1 === str2;
+        return this.compareStrings('string=?', expr, env, (c) => c === 0);
     }
     stringLower(expr, env) {
-        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
-        return str1 < str2;
+        return this.compareStrings('string<?', expr, env, (c) => c < 0);
     }
     stringGreater(expr, env) {
-        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
-        return str1 > str2;
+        return this.compareStrings('string>?', expr, env, (c) => c > 0);
+    }
+    stringLowerOrEqual(expr, env) {
+        return this.compareStrings('string<=?', expr, env, (c) => c <= 0);
+    }
+    stringGreaterOrEqual(expr, env) {
+        return this.compareStrings('string>=?', expr, env, (c) => c >= 0);
+    }
+    stringCopy(expr, env) {
+        if (expr.length < 2 || expr.length > 4) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: 'string-copy' requires from 1 argument to 3 arguments. Given: ${givenText}`;
+        }
+        const str = this.requireString('string-copy', this.inter.evalExpr(expr[1], env));
+        const chars = Array.from(str);
+        const start = expr.length > 2 ? this.charIndex('string-copy', this.inter.evalExpr(expr[2], env), chars.length) : 0;
+        const end = expr.length > 3 ? this.charIndex('string-copy', this.inter.evalExpr(expr[3], env), chars.length) : chars.length;
+        if (end < start)
+            throw `Error in 'string-copy': Index out of range: ${start} ${end}`;
+        return chars.slice(start, end).join('');
+    }
+    compareStringsCaseInsensitive(form, expr, env, test) {
+        const strings = this.requireStrings(form, expr, env, 2).map((str) => str.toLowerCase());
+        for (let i = 0; i < strings.length - 1; ++i)
+            if (!test(this.compareCodePoints(strings[i], strings[i + 1])))
+                return false;
+        return true;
     }
     stringEqualCaseInsensitive(expr, env) {
-        const [str1, str2] = this.inter.evalArgs(['string', 'string'], expr, env);
-        return str1.toLowerCase() === str2.toLowerCase();
+        return this.compareStringsCaseInsensitive('string-ci=?', expr, env, (c) => c === 0);
+    }
+    stringCaseInsensitiveLower(expr, env) {
+        return this.compareStringsCaseInsensitive('string-ci<?', expr, env, (c) => c < 0);
+    }
+    stringCaseInsensitiveGreater(expr, env) {
+        return this.compareStringsCaseInsensitive('string-ci>?', expr, env, (c) => c > 0);
+    }
+    stringCaseInsensitiveLowerOrEqual(expr, env) {
+        return this.compareStringsCaseInsensitive('string-ci<=?', expr, env, (c) => c <= 0);
+    }
+    stringCaseInsensitiveGreaterOrEqual(expr, env) {
+        return this.compareStringsCaseInsensitive('string-ci>=?', expr, env, (c) => c >= 0);
     }
     stringSplit(expr, env) {
         const [str, sep] = this.inter.evalArgs(['string', 'string'], expr, env);
-        return str.split(sep);
+        return sep === '' ? Array.from(str) : str.split(sep);
     }
     stringJoin(expr, env) {
         const [list, sep] = this.inter.evalArgs(['list', 'string'], expr, env);
         const parts = [];
-        for (const item of list) {
-            const str = this.itemToString(item);
-            if (str === null)
-                throw `Error: 'string-join' requires a list of strings. Given: ${Printer.stringify(list)}`;
-            parts.push(str);
-        }
+        for (const item of list)
+            parts.push(this.requireString('string-join', item));
         return parts.join(sep);
-    }
-    itemToString(item) {
-        if (typeof item === 'string')
-            return item;
-        if (Array.isArray(item) && item.length === 2 && item[0] === 'string' && typeof item[1] === 'string')
-            return item[1];
-        return null;
     }
     stringTrim(expr, env) {
         const [str] = this.inter.evalArgs(['string'], expr, env);
@@ -1967,6 +2615,49 @@ class StringLib {
     endsWith(expr, env) {
         const [str, suffix] = this.inter.evalArgs(['string', 'string'], expr, env);
         return str.endsWith(suffix);
+    }
+}
+class SymbolLib {
+    inter;
+    methods = {
+        'symbol=?': this.symbolEqual,
+        'symbol->string': this.symbolToString,
+        'string->symbol': this.stringToSymbol
+    };
+    builtinFunc;
+    builtinHash = {};
+    constructor(interpreter) {
+        this.inter = interpreter;
+        this.builtinFunc = Object.keys(this.methods);
+        for (const func of this.builtinFunc)
+            this.builtinHash[func] = true;
+    }
+    libEvalExpr(expr, env) {
+        const name = isSymbol(expr[0]) ? expr[0].name : String(expr[0]);
+        return this.methods[name].call(this, expr, env);
+    }
+    symbolEqual(expr, env) {
+        if (expr.length - 1 < 2) {
+            const given = expr.length - 1;
+            const givenText = given === 1 ? '1 argument' : `${given} arguments`;
+            throw `Error: 'symbol=?' requires at least 2 arguments. Given: ${givenText}`;
+        }
+        const symbols = this.inter.mapExprList(expr.slice(1), env);
+        for (const symbol of symbols)
+            if (!isSymbol(symbol))
+                throw `Error: 'symbol=?' requires symbol. Given: ${typeName(symbol)} ${Printer.display(symbol)}`;
+        for (let i = 0; i < symbols.length - 1; ++i)
+            if (symbols[i].name !== symbols[i + 1].name)
+                return false;
+        return true;
+    }
+    symbolToString(expr, env) {
+        const [symbol] = this.inter.evalArgs(['symbol'], expr, env);
+        return symbol.name;
+    }
+    stringToSymbol(expr, env) {
+        const [str] = this.inter.evalArgs(['string'], expr, env);
+        return SchemeSymbol.intern(str);
     }
 }
 //# sourceMappingURL=schemy.js.map

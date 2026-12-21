@@ -142,7 +142,7 @@ describe('format validation and printing', function () {
     })
 
     assert.strictEqual(result, undefined)
-    assert.deepStrictEqual(output, ['foo bar'])
+    assert.deepStrictEqual(output, ['foo "bar"'])
   })
 
   it('requires a pattern', function () {

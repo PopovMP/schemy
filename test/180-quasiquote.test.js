@@ -2,13 +2,14 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy, SchemeSymbol } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
+const sym = (name) => SchemeSymbol.intern(name)
 
 describe('quasiquote', function () {
   it('atom', function () {
-    assert.strictEqual(schemy.evaluate('`a'), 'a')
+    assert.strictEqual(schemy.evaluate('`a'), sym('a'))
   })
 
   it('number', function () {
@@ -20,15 +21,15 @@ describe('quasiquote', function () {
   })
 
   it('list', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a b 1)'), ['a', 'b', 1])
+    assert.deepStrictEqual(schemy.evaluate('`(a b 1)'), [sym('a'), sym('b'), 1])
   })
 
   it('nested list', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a (b c) 1)'), ['a', ['b', 'c'], 1])
+    assert.deepStrictEqual(schemy.evaluate('`(a (b c) 1)'), [sym('a'), [sym('b'), sym('c')], 1])
   })
 
   it('unquote expression', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a ,(+ 1 2) b)'), ['a', 3, 'b'])
+    assert.deepStrictEqual(schemy.evaluate('`(a ,(+ 1 2) b)'), [sym('a'), 3, sym('b')])
   })
 
   it('unquote variable', function () {
@@ -37,24 +38,24 @@ describe('quasiquote', function () {
         (define x 10)
         \`(a ,x)
       `),
-      ['a', 10]
+      [sym('a'), 10]
     )
   })
 
   it('unquote in nested list', function () {
-    assert.deepStrictEqual(schemy.evaluate('(quasiquote (a (b ,(+ 1 2))))'), ['a', ['b', 3]])
+    assert.deepStrictEqual(schemy.evaluate('(quasiquote (a (b ,(+ 1 2))))'), [sym('a'), [sym('b'), 3]])
   })
 
   it('unquote-splicing', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a ,@(list 1 2) b)'), ['a', 1, 2, 'b'])
+    assert.deepStrictEqual(schemy.evaluate('`(a ,@(list 1 2) b)'), [sym('a'), 1, 2, sym('b')])
   })
 
   it('unquote-splicing empty list', function () {
-    assert.deepStrictEqual(schemy.evaluate("`(a ,@'() b)"), ['a', 'b'])
+    assert.deepStrictEqual(schemy.evaluate("`(a ,@'() b)"), [sym('a'), sym('b')])
   })
 
   it('unquote-splicing at the end', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a ,@(list 1 2))'), ['a', 1, 2])
+    assert.deepStrictEqual(schemy.evaluate('`(a ,@(list 1 2))'), [sym('a'), 1, 2])
   })
 
   it('unquote-splicing requires a list', function () {
@@ -72,12 +73,16 @@ describe('quasiquote', function () {
         (define y 20)
         \`(a \`(b ,x) ,y)
       `),
-      ['a', ['quasiquote', ['b', ['unquote', 'x']]], 20]
+      [sym('a'), [sym('quasiquote'), [sym('b'), [sym('unquote'), sym('x')]]], 20]
     )
   })
 
   it('quoted data is not evaluated', function () {
-    assert.deepStrictEqual(schemy.evaluate('`(a "b" c)'), ['a', ['string', 'b'], 'c'])
+    assert.deepStrictEqual(schemy.evaluate('`(a "b" c)'), [sym('a'), 'b', sym('c')])
+  })
+
+  it('quotes symbols, strings and chars as distinct types', function () {
+    assert.deepStrictEqual(schemy.evaluate('`(a "b" #\\c)'), [sym('a'), 'b', schemy.evaluate('#\\c')])
   })
 
   it('requires one argument', function () {

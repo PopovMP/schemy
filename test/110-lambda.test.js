@@ -2,9 +2,10 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy, SchemeSymbol } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
+const sym = (name) => SchemeSymbol.intern(name)
 
 describe('lambda', function () {
   it('((lambda () 5) ) → 5', function () {
@@ -78,7 +79,7 @@ describe('lambda', function () {
   })
 
   it('lambda func-name', function () {
-    assert.strictEqual(schemy.evaluate('((lambda (a b) #name) 1 2)'), 'lambda')
+    assert.strictEqual(schemy.evaluate('((lambda (a b) #name) 1 2)'), sym('lambda'))
   })
 
   it('lambda func-args', function () {

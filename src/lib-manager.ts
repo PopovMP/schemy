@@ -20,6 +20,10 @@ class LibManager {
         return new ListLib(inter)
       case 'string-lib':
         return new StringLib(inter)
+      case 'char-lib':
+        return new CharLib(inter)
+      case 'symbol-lib':
+        return new SymbolLib(inter)
       default:
         throw `Error: Unknown lib: ${libName}`
     }

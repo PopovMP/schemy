@@ -2,9 +2,10 @@
 
 const assert = require('assert')
 const { describe, it } = require('node:test')
-const Schemy = require('../assets/js/schemy.js').Schemy
+const { Schemy, SchemeSymbol } = require('../assets/js/schemy.js')
 
 const schemy = new Schemy()
+const sym = (name) => SchemeSymbol.intern(name)
 
 describe('list lib', function () {
   describe('(append lst1 lst2)', function () {
@@ -237,17 +238,14 @@ describe('list lib higher-order and search functions', function () {
   it('member and memq', function () {
     assert.deepStrictEqual(schemy.evaluate("(member 2 '(1 2 3))"), [2, 3])
     assert.strictEqual(schemy.evaluate("(member 9 '(1 2 3))"), false)
-    assert.deepStrictEqual(schemy.evaluate("(memq 'b '(a b c))"), ['b', 'c'])
-    assert.deepStrictEqual(schemy.evaluate('(member "b" (quote ("a" "b" "c")))'), [
-      ['string', 'b'],
-      ['string', 'c']
-    ])
+    assert.deepStrictEqual(schemy.evaluate("(memq 'b '(a b c))"), [sym('b'), sym('c')])
+    assert.deepStrictEqual(schemy.evaluate('(member "b" (quote ("a" "b" "c")))'), ['b', 'c'])
   })
 
   it('assoc and assq', function () {
-    assert.deepStrictEqual(schemy.evaluate("(assoc 'b '((a 1) (b 2)))"), ['b', 2])
+    assert.deepStrictEqual(schemy.evaluate("(assoc 'b '((a 1) (b 2)))"), [sym('b'), 2])
     assert.strictEqual(schemy.evaluate("(assoc 'z '((a 1) (b 2)))"), false)
-    assert.deepStrictEqual(schemy.evaluate("(assq 'b '((a 1) (b 2)))"), ['b', 2])
+    assert.deepStrictEqual(schemy.evaluate("(assq 'b '((a 1) (b 2)))"), [sym('b'), 2])
   })
 
   it('list-copy, last, take and drop', function () {

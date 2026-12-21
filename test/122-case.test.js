@@ -99,12 +99,18 @@ describe('case', function () {
     )
   })
 
-  it('string', function () {
+  it('string matches a string datum, not a symbol datum', function () {
+    assert.strictEqual(
+      schemy.evaluate(`
+            (case "a"
+                (("a") "A"))               `),
+      'A'
+    )
     assert.strictEqual(
       schemy.evaluate(`
             (case "a"
                 ((a) "A"))               `),
-      'A'
+      undefined
     )
   })
 

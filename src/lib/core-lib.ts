@@ -6,6 +6,8 @@ class CoreLib implements ILib {
     'boolean?': this.isBoolean,
     'number?': this.isNumber,
     'string?': this.isString,
+    'symbol?': this.isSymbol,
+    'char?': this.isChar,
     'null?': this.isNull,
     'pair?': this.isPair,
     'list?': this.isList,
@@ -39,6 +41,7 @@ class CoreLib implements ILib {
 
     // General comparison
     'eq?': this.isEq,
+    'eqv?': this.isEqv,
     'equal?': this.isEqual,
 
     not: this.not,
@@ -60,7 +63,8 @@ class CoreLib implements ILib {
   }
 
   public libEvalExpr(expr: any[], env: any[]): any {
-    return this.methods[expr[0]].call(this, expr, env)
+    const name: string = isSymbol(expr[0]) ? expr[0].name : String(expr[0])
+    return this.methods[name].call(this, expr, env)
   }
 
   // (atom? expr)
@@ -91,6 +95,20 @@ class CoreLib implements ILib {
     return typeof obj === 'string'
   }
 
+  // (symbol? expr)
+  private isSymbol(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+
+    return isSymbol(obj)
+  }
+
+  // (char? expr)
+  private isChar(expr: any[], env: any[]): boolean {
+    const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
+
+    return isChar(obj)
+  }
+
   // (null? expr)
   private isNull(expr: any[], env: any[]): boolean {
     const [obj] = <[any]>this.inter.evalArgs(['any'], expr, env)
@@ -118,7 +136,7 @@ class CoreLib implements ILib {
 
     for (let i: number = 1; i < expr.length; ++i) {
       const num: any = this.inter.evalExpr(expr[i], env)
-      if (typeof num !== 'number') throw `Error: '+' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
+      if (typeof num !== 'number') throw `Error: '+' requires number. Given: ${typeName(num)} ${Printer.display(num)}`
 
       sum += num
     }
@@ -139,7 +157,7 @@ class CoreLib implements ILib {
 
     for (let i: number = 1; i < expr.length; ++i) {
       const num: any = this.inter.evalExpr(expr[i], env)
-      if (typeof num !== 'number') throw `Error: '*' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
+      if (typeof num !== 'number') throw `Error: '*' requires number. Given: ${typeName(num)} ${Printer.display(num)}`
 
       res *= num
     }
@@ -242,7 +260,7 @@ class CoreLib implements ILib {
 
     for (const num of nums)
       if (typeof num !== 'number')
-        throw `Error: '${form}' requires number. Given: ${typeof num} ${Printer.stringify(num)}`
+        throw `Error: '${form}' requires number. Given: ${typeName(num)} ${Printer.display(num)}`
 
     return fn(...nums)
   }
@@ -307,16 +325,21 @@ class CoreLib implements ILib {
   private isEq(expr: any[], env: any[]): boolean {
     const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
 
-    return obj1 === obj2 || (Array.isArray(obj1) && obj1.length === 0 && Array.isArray(obj2) && obj2.length === 0)
+    return valueEq(obj1, obj2)
+  }
+
+  // (eqv? expr1 expr2)
+  private isEqv(expr: any[], env: any[]): boolean {
+    const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
+
+    return valueEqv(obj1, obj2)
   }
 
   // (equal? expr1 expr2)
   private isEqual(expr: any[], env: any[]): boolean {
     const [obj1, obj2]: [any, any] = <[any, any]>this.inter.evalArgs(['any', 'any'], expr, env)
 
-    return Array.isArray(obj1) || Array.isArray(obj2)
-      ? Printer.stringify(obj1) === Printer.stringify(obj2)
-      : obj1 === obj2
+    return valueEqual(obj1, obj2)
   }
 
   // (not expr)
@@ -330,7 +353,7 @@ class CoreLib implements ILib {
   private isProcedure(expr: any[], env: any[]): boolean {
     const [obj]: [any] = <[any]>this.inter.evalArgs(['any'], expr, env)
 
-    return this.inter.isProcedure(obj, env)
+    return this.inter.isProcedure(obj)
   }
 
   // (call-with-values producer consumer)
@@ -338,7 +361,7 @@ class CoreLib implements ILib {
     this.inter.assertArity(expr, 2, 0)
 
     const produced: any = this.inter.evalExpr([expr[1]], env)
-    const values: any[] = Array.isArray(produced) && produced[0] === 'values' ? produced.slice(1) : [produced]
+    const values: any[] = isMultipleValues(produced) ? produced.values : [produced]
 
     return this.inter.evalExpr([expr[2], ...values.map((value: any): any => this.inter.literalExpr(value))], env)
   }
