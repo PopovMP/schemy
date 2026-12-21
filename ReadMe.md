@@ -301,6 +301,20 @@ Iteration with local bindings, a test clause, and an optional body. Step express
     ([> i 5] sum)) ; => 15
 ```
 
+#### Tail calls
+
+Calls in tail position are optimized, so tail-recursive procedures run in constant stack space.
+Tail positions include the last expression of a procedure body, `begin`, `let`, `cond`, `case`,
+`when`, `unless`, `and`, `or`, and the branches of `if`.
+
+```scheme
+(define (countdown n)
+  (if (= n 0)
+      'done
+      (countdown (- n 1))))
+(countdown 100000) ; => done
+```
+
 ### Quoting, evaluation, and sequencing
 
 #### `quote`

@@ -1,3 +1,20 @@
+interface ScopeFrame {
+  env: any[]
+  scopeStart: number
+}
+
+class TailCall {
+  public readonly expr: any
+  public readonly env: any[]
+  public readonly frames: ScopeFrame[]
+
+  constructor(expr: any, env: any[], frames: ScopeFrame[] = []) {
+    this.expr = expr
+    this.env = env
+    this.frames = frames
+  }
+}
+
 class Interpreter {
   private isDebug: boolean
   private readonly libs: ILib[]
@@ -66,6 +83,15 @@ class Interpreter {
     return res
   }
 
+  // Evaluates all but the last expression and requests a tail evaluation of the last one.
+  private evalTailList(exprLst: any[], env: any[]): any {
+    if (exprLst.length === 0) return undefined
+
+    for (let i: number = 0; i < exprLst.length - 1; ++i) this.evalExpr(exprLst[i], env)
+
+    return new TailCall(exprLst[exprLst.length - 1], env)
+  }
+
   public mapExprList(exprLst: any[], env: any[]): any[] {
     const res: any[] = new Array(exprLst.length)
 
@@ -74,7 +100,34 @@ class Interpreter {
     return res
   }
 
+  // Trampoline: tail calls are executed iteratively without growing the JS stack.
   public evalExpr(expr: any | any[], env: any[]): any {
+    const frames: ScopeFrame[] = []
+    let currentExpr: any = expr
+    let currentEnv: any[] = env
+    let result: any
+
+    while (true) {
+      result = this.evalExprOnce(currentExpr, currentEnv)
+
+      if (!(result instanceof TailCall)) break
+
+      for (const frame of result.frames) frames.push(frame)
+      currentExpr = result.expr
+      currentEnv = result.env
+    }
+
+    for (let i: number = frames.length - 1; i >= 0; --i) {
+      const frame: ScopeFrame = frames[i]
+
+      if (isClosure(result)) frame.env.splice(frame.scopeStart, 1)
+      else Env.clear(Env.SCOPE_TAG, frame.env)
+    }
+
+    return result
+  }
+
+  private evalExprOnce(expr: any | any[], env: any[]): any {
     if (expr === null) return null
 
     if (isLiteralExpr(expr)) return expr.value
@@ -233,17 +286,9 @@ class Interpreter {
       Env.add(params, args, 'arg', closureEnv)
     }
 
-    const res: any = this.evalExprList(body, closureEnv)
+    for (let i: number = 0; i < body.length - 1; ++i) this.evalExpr(body[i], closureEnv)
 
-    if (isClosure(res)) {
-      // Doesn't clean the scope to preserve the closure.
-      // Remove only the initial scope tag
-      closureEnv.splice(scopeStart, 1)
-    } else {
-      Env.clear(Env.SCOPE_TAG, closureEnv)
-    }
-
-    return res
+    return new TailCall(body[body.length - 1], closureEnv, [{ env: closureEnv, scopeStart }])
   }
 
   // A dotted parameter list has exactly one rest parameter at the end.
@@ -278,6 +323,9 @@ class Interpreter {
     const scopeStart: number = env.length - 1
 
     const res: any = body()
+    const frame: ScopeFrame = { env, scopeStart }
+
+    if (res instanceof TailCall) return new TailCall(res.expr, res.env, [frame, ...res.frames])
 
     if (isClosure(res)) env.splice(scopeStart, 1)
     else Env.clear(Env.SCOPE_TAG, env)
@@ -348,7 +396,7 @@ class Interpreter {
   private evalBegin(expr: any[], env: any[]): any {
     if (expr.length === 1) throw 'Error: Empty begin'
 
-    return this.evalInScope('begin', env, () => this.evalExprList(expr.slice(1), env))
+    return this.evalInScope('begin', env, () => this.evalTailList(expr.slice(1), env))
   }
 
   // (apply proc arg* list)
@@ -372,7 +420,7 @@ class Interpreter {
     const callExpr: any[] = [proc]
     for (const arg of [...leadingArgs, ...listArgs]) callExpr.push(this.literalExpr(arg))
 
-    return this.evalExpr(callExpr, env)
+    return new TailCall(callExpr, env)
   }
 
   // (let ([name value]+) expr+)
@@ -391,7 +439,7 @@ class Interpreter {
       else if (proc === 'let*-values') this.bindLetStarValues(expr[1], env, 'let*-values')
       else this.bindLetVariables(proc, expr[1], env)
 
-      return this.evalExprList(expr.slice(2), env)
+      return this.evalTailList(expr.slice(2), env)
     })
   }
 
@@ -548,7 +596,7 @@ class Interpreter {
 
       const resultExprs: any[] = expr[2].slice(1)
       if (resultExprs.length === 0) return undefined
-      return resultExprs.length === 1 ? this.evalExpr(resultExprs[0], env) : this.evalExprList(resultExprs, env)
+      return this.evalTailList(resultExprs, env)
     })
   }
 
@@ -556,30 +604,30 @@ class Interpreter {
   // (and expr)       => expr
   // (and expr expr+) => the first faulty or the last one
   private evalAnd(expr: any[], env: any[]): any {
-    let result: any = true
+    if (expr.length === 1) return true
 
-    for (let i: number = 1; i < expr.length; ++i) {
-      result = this.evalExpr(expr[i], env)
+    for (let i: number = 1; i < expr.length - 1; ++i) {
+      const result: any = this.evalExpr(expr[i], env)
 
       if (!this.isTrue(result)) return result
     }
 
-    return result
+    return new TailCall(expr[expr.length - 1], env)
   }
 
   // (or)            => false
   // (or expr)       => expr
   // (or expr expr+) => the first truthy or the last one
   private evalOr(expr: any[], env: any[]): any {
-    let result: any = false
+    if (expr.length === 1) return false
 
-    for (let i: number = 1; i < expr.length; ++i) {
-      result = this.evalExpr(expr[i], env)
+    for (let i: number = 1; i < expr.length - 1; ++i) {
+      const result: any = this.evalExpr(expr[i], env)
 
       if (this.isTrue(result)) return result
     }
 
-    return result
+    return new TailCall(expr[expr.length - 1], env)
   }
 
   // (if test then else)
@@ -591,7 +639,7 @@ class Interpreter {
       throw `Error: 'if' requires 2 or 3 arguments. Given: ${givenText}`
     }
 
-    return this.isTrue(this.evalExpr(expr[1], env)) ? this.evalExpr(expr[2], env) : this.evalExpr(expr[3], env)
+    return this.isTrue(this.evalExpr(expr[1], env)) ? new TailCall(expr[2], env) : new TailCall(expr[3], env)
   }
 
   // (unless test-expr
@@ -603,7 +651,7 @@ class Interpreter {
 
     if (this.isTrue(this.evalExpr(expr[1], env))) return undefined
 
-    return this.evalInScope('unless', env, () => this.evalExprList(expr.slice(2), env))
+    return this.evalInScope('unless', env, () => this.evalTailList(expr.slice(2), env))
   }
 
   // (values expr1 expr2 ...)
@@ -620,7 +668,7 @@ class Interpreter {
 
     if (!this.isTrue(this.evalExpr(expr[1], env))) return undefined
 
-    return this.evalInScope('when', env, () => this.evalExprList(expr.slice(2), env))
+    return this.evalInScope('when', env, () => this.evalTailList(expr.slice(2), env))
   }
 
   // (cond
@@ -643,10 +691,10 @@ class Interpreter {
         if (isSymbolNamed(clause[1], '=>')) {
           if (clause.length !== 3) throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`
 
-          return this.evalExpr([clause[2], this.literalExpr(test)], env)
+          return new TailCall([clause[2], this.literalExpr(test)], env)
         }
 
-        return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+        return clause.length === 2 ? new TailCall(clause[1], env) : this.evalTailList(clause.slice(1), env)
       }
 
       return undefined
@@ -681,10 +729,10 @@ class Interpreter {
         if (isSymbolNamed(clause[1], '=>')) {
           if (clause.length !== 3) throw `Error: 'case' requires a clause with one or more expressions.`
 
-          return this.evalExpr([clause[2], this.literalExpr(key)], env)
+          return new TailCall([clause[2], this.literalExpr(key)], env)
         }
 
-        return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env)
+        return clause.length === 2 ? new TailCall(clause[1], env) : this.evalTailList(clause.slice(1), env)
       }
 
       return undefined
@@ -868,9 +916,9 @@ class Interpreter {
     const [obj]: [any] = <[any]>this.evalArgs(['any'], expr, env)
 
     // A list of expressions (as returned by parse) is evaluated as a code tree.
-    if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0])) return this.evalExprList(obj, [])
+    if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0])) return this.evalTailList(obj, [])
 
-    return this.evalExpr(obj, [])
+    return new TailCall(obj, [])
   }
 
   private dumpExpression(expr: any[]): void {

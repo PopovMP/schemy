@@ -60,6 +60,16 @@ class Env {
         while (cell[0] !== tag);
     }
 }
+class TailCall {
+    expr;
+    env;
+    frames;
+    constructor(expr, env, frames = []) {
+        this.expr = expr;
+        this.env = env;
+        this.frames = frames;
+    }
+}
 class Interpreter {
     isDebug;
     libs;
@@ -122,6 +132,13 @@ class Interpreter {
             res = this.evalExpr(exprLst[i], env);
         return res;
     }
+    evalTailList(exprLst, env) {
+        if (exprLst.length === 0)
+            return undefined;
+        for (let i = 0; i < exprLst.length - 1; ++i)
+            this.evalExpr(exprLst[i], env);
+        return new TailCall(exprLst[exprLst.length - 1], env);
+    }
     mapExprList(exprLst, env) {
         const res = new Array(exprLst.length);
         for (let i = 0; i < exprLst.length; ++i)
@@ -129,6 +146,29 @@ class Interpreter {
         return res;
     }
     evalExpr(expr, env) {
+        const frames = [];
+        let currentExpr = expr;
+        let currentEnv = env;
+        let result;
+        while (true) {
+            result = this.evalExprOnce(currentExpr, currentEnv);
+            if (!(result instanceof TailCall))
+                break;
+            for (const frame of result.frames)
+                frames.push(frame);
+            currentExpr = result.expr;
+            currentEnv = result.env;
+        }
+        for (let i = frames.length - 1; i >= 0; --i) {
+            const frame = frames[i];
+            if (isClosure(result))
+                frame.env.splice(frame.scopeStart, 1);
+            else
+                Env.clear(Env.SCOPE_TAG, frame.env);
+        }
+        return result;
+    }
+    evalExprOnce(expr, env) {
         if (expr === null)
             return null;
         if (isLiteralExpr(expr))
@@ -258,14 +298,9 @@ class Interpreter {
         else {
             Env.add(params, args, 'arg', closureEnv);
         }
-        const res = this.evalExprList(body, closureEnv);
-        if (isClosure(res)) {
-            closureEnv.splice(scopeStart, 1);
-        }
-        else {
-            Env.clear(Env.SCOPE_TAG, closureEnv);
-        }
-        return res;
+        for (let i = 0; i < body.length - 1; ++i)
+            this.evalExpr(body[i], closureEnv);
+        return new TailCall(body[body.length - 1], closureEnv, [{ env: closureEnv, scopeStart }]);
     }
     validateParams(params, procId) {
         if (isSymbol(params))
@@ -295,6 +330,9 @@ class Interpreter {
         env.push([Env.SCOPE_TAG, scope]);
         const scopeStart = env.length - 1;
         const res = body();
+        const frame = { env, scopeStart };
+        if (res instanceof TailCall)
+            return new TailCall(res.expr, res.env, [frame, ...res.frames]);
         if (isClosure(res))
             env.splice(scopeStart, 1);
         else
@@ -349,7 +387,7 @@ class Interpreter {
     evalBegin(expr, env) {
         if (expr.length === 1)
             throw 'Error: Empty begin';
-        return this.evalInScope('begin', env, () => this.evalExprList(expr.slice(1), env));
+        return this.evalInScope('begin', env, () => this.evalTailList(expr.slice(1), env));
     }
     evalApply(expr, env) {
         if (expr.length < 3) {
@@ -367,7 +405,7 @@ class Interpreter {
         const callExpr = [proc];
         for (const arg of [...leadingArgs, ...listArgs])
             callExpr.push(this.literalExpr(arg));
-        return this.evalExpr(callExpr, env);
+        return new TailCall(callExpr, env);
     }
     evalLet(expr, env) {
         const proc = isSymbol(expr[0]) ? expr[0].name : '';
@@ -384,7 +422,7 @@ class Interpreter {
                 this.bindLetStarValues(expr[1], env, 'let*-values');
             else
                 this.bindLetVariables(proc, expr[1], env);
-            return this.evalExprList(expr.slice(2), env);
+            return this.evalTailList(expr.slice(2), env);
         });
     }
     evalNamedLet(expr, env) {
@@ -506,26 +544,28 @@ class Interpreter {
             const resultExprs = expr[2].slice(1);
             if (resultExprs.length === 0)
                 return undefined;
-            return resultExprs.length === 1 ? this.evalExpr(resultExprs[0], env) : this.evalExprList(resultExprs, env);
+            return this.evalTailList(resultExprs, env);
         });
     }
     evalAnd(expr, env) {
-        let result = true;
-        for (let i = 1; i < expr.length; ++i) {
-            result = this.evalExpr(expr[i], env);
+        if (expr.length === 1)
+            return true;
+        for (let i = 1; i < expr.length - 1; ++i) {
+            const result = this.evalExpr(expr[i], env);
             if (!this.isTrue(result))
                 return result;
         }
-        return result;
+        return new TailCall(expr[expr.length - 1], env);
     }
     evalOr(expr, env) {
-        let result = false;
-        for (let i = 1; i < expr.length; ++i) {
-            result = this.evalExpr(expr[i], env);
+        if (expr.length === 1)
+            return false;
+        for (let i = 1; i < expr.length - 1; ++i) {
+            const result = this.evalExpr(expr[i], env);
             if (this.isTrue(result))
                 return result;
         }
-        return result;
+        return new TailCall(expr[expr.length - 1], env);
     }
     evalIf(expr, env) {
         if (expr.length < 3 || expr.length > 4) {
@@ -533,7 +573,7 @@ class Interpreter {
             const givenText = given === 1 ? '1 argument' : `${given} arguments`;
             throw `Error: 'if' requires 2 or 3 arguments. Given: ${givenText}`;
         }
-        return this.isTrue(this.evalExpr(expr[1], env)) ? this.evalExpr(expr[2], env) : this.evalExpr(expr[3], env);
+        return this.isTrue(this.evalExpr(expr[1], env)) ? new TailCall(expr[2], env) : new TailCall(expr[3], env);
     }
     evalUnless(expr, env) {
         if (expr.length === 1)
@@ -542,7 +582,7 @@ class Interpreter {
             throw "Error: Empty 'unless' body";
         if (this.isTrue(this.evalExpr(expr[1], env)))
             return undefined;
-        return this.evalInScope('unless', env, () => this.evalExprList(expr.slice(2), env));
+        return this.evalInScope('unless', env, () => this.evalTailList(expr.slice(2), env));
     }
     evalValues(expr, env) {
         return new MultipleValues(this.mapExprList(expr.slice(1), env));
@@ -554,7 +594,7 @@ class Interpreter {
             throw "Error: Empty 'when' body";
         if (!this.isTrue(this.evalExpr(expr[1], env)))
             return undefined;
-        return this.evalInScope('when', env, () => this.evalExprList(expr.slice(2), env));
+        return this.evalInScope('when', env, () => this.evalTailList(expr.slice(2), env));
     }
     evalCond(expr, env) {
         const clauses = expr.slice(1);
@@ -568,9 +608,9 @@ class Interpreter {
                 if (isSymbolNamed(clause[1], '=>')) {
                     if (clause.length !== 3)
                         throw `Error: Improper 'cond' clause. Given: ${Printer.write(clause)}`;
-                    return this.evalExpr([clause[2], this.literalExpr(test)], env);
+                    return new TailCall([clause[2], this.literalExpr(test)], env);
                 }
-                return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
+                return clause.length === 2 ? new TailCall(clause[1], env) : this.evalTailList(clause.slice(1), env);
             }
             return undefined;
         });
@@ -594,9 +634,9 @@ class Interpreter {
                 if (isSymbolNamed(clause[1], '=>')) {
                     if (clause.length !== 3)
                         throw `Error: 'case' requires a clause with one or more expressions.`;
-                    return this.evalExpr([clause[2], this.literalExpr(key)], env);
+                    return new TailCall([clause[2], this.literalExpr(key)], env);
                 }
-                return clause.length === 2 ? this.evalExpr(clause[1], env) : this.evalExprList(clause.slice(1), env);
+                return clause.length === 2 ? new TailCall(clause[1], env) : this.evalTailList(clause.slice(1), env);
             }
             return undefined;
         });
@@ -732,8 +772,8 @@ class Interpreter {
     evalEval(expr, env) {
         const [obj] = this.evalArgs(['any'], expr, env);
         if (Array.isArray(obj) && obj.length > 0 && Array.isArray(obj[0]))
-            return this.evalExprList(obj, []);
-        return this.evalExpr(obj, []);
+            return this.evalTailList(obj, []);
+        return new TailCall(obj, []);
     }
     dumpExpression(expr) {
         this.options.printer(`Expression:\n${Printer.write(expr)}\n`);
